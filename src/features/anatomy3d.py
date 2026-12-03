@@ -74,13 +74,15 @@ var peel=txt('jka-peel');
 var cfg={model:txt('jka-model')||'""" + LOWER_LIMB + r"""',side:root.getAttribute('data-side'),
  mode:root.getAttribute('data-mode'),name:txt('jka-name'),meshes:txt('jka-meshes'),nerve:txt('jka-nerve'),
  region:txt('jka-region'),cam:txt('jka-cam'),limb:txt('jka-limb'),reflect:txt('jka-reflect'),landmark:txt('jka-landmark'),front:root.getAttribute('data-front')||'adaptive',ivl:window.__jkaIvl,xray:root.getAttribute('data-xray')==='1',origin:txt('jka-origin'),insertion:txt('jka-insertion'),peel:peel?peel.split('\n').filter(function(x){return x.trim();}):[]};
-function go(){var r=root.getAttribute('data-real');if(!r||r==='0'){window.JKANAT.mount(root,cfg);return;}
- var pre=r==='high'?'_jk3d_vhf':'_jk3d_vhm',P=window.__jkaRealP||(window.__jkaRealP={});
- function ok(u){return fetch(u,{cache:'no-cache'}).then(function(x){return x.ok?x.json():null;}).catch(function(){return null;});}
- (P[pre]||(P[pre]=Promise.all([ok(pre+'.json'),r==='high'?ok(pre+'_mri.json'):null])))
- .then(function(a){var m=a[0];if(!m){root.setAttribute('data-real','0');}
-  else{root.setAttribute('data-cryo',m.cryo&&m.cryo.length?'1':'0');root.setAttribute('data-mri',a[1]?'1':'0');}
-  window.JKANAT.mount(root,cfg);});}
+function go(){var r=root.getAttribute('data-real');
+ if(r&&r!=='0'){var pre=r==='high'?'_jk3d_vhf':'_jk3d_vhm',P=window.__jkaRealP||(window.__jkaRealP={});
+  if(!(pre in P)){P[pre]=null;   // which real files this device has: a synchronous check, so the card starts as before
+   function get(u){try{var x=new XMLHttpRequest();x.open('GET',u,false);x.send();
+    if(x.status===200||(x.status===0&&x.responseText))return x.responseText;}catch(e){}return null;}
+   var t=get(pre+'.json');if(t){try{var m=JSON.parse(t);P[pre]={cryo:!!(m.cryo&&m.cryo.length),mri:r==='high'&&!!get(pre+'_mri.json')};}catch(e){}}}
+  var h=P[pre];if(!h)root.setAttribute('data-real','0');
+  else{root.setAttribute('data-cryo',h.cryo?'1':'0');root.setAttribute('data-mri',h.mri?'1':'0');}}
+ window.JKANAT.mount(root,cfg);}
 if(window.JKANAT&&window.JKANAT.v>=124){go();return;}
 (window.__jkaQ=window.__jkaQ||[]).push(go);
 if(window.__jkaLoading)return;window.__jkaLoading=1;
