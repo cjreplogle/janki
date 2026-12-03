@@ -2738,7 +2738,7 @@ def choose_setup():
     _gpu_probe(go)
 
 
-def _choose_dialog(rec, why):
+def _choose_dialog(rec, why, step=0, ver=None):
     from aqt.qt import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, Qt
     dlg = QDialog(mw)
     dlg.setWindowTitle("Set up 3D anatomy cards")
@@ -2756,12 +2756,31 @@ def _choose_dialog(rec, why):
     title = QLabel("Set up 3D anatomy cards")
     title.setStyleSheet("font-size:17px;font-weight:600;background:transparent")
     v.addWidget(title)
+    # three steps (version → CT images → cadaver photos), one page each, Back / Next at the bottom right
+    from aqt.qt import QStackedWidget, QWidget
+    stack = QStackedWidget()
+    stack.setStyleSheet("QStackedWidget{background:transparent}")
+    step_lbl = QLabel()
+    step_lbl.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
+    v.addWidget(step_lbl)
+    v.addWidget(stack)
+    pages, names = [], []
+
+    def page(name):
+        w = QWidget(); w.setStyleSheet("background:transparent")
+        lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(10)
+        stack.addWidget(w); pages.append(lay); names.append(name)
+        return lay
+    p1 = page("Version")
     sub = QLabel("Choose the version for this computer. Lite is a separate deck with its own "
                  "reviews, so set up the one you'll study.")
     sub.setWordWrap(True)
     sub.setStyleSheet("color:rgba(255,255,255,.62);background:transparent")
-    v.addWidget(sub)
+    p1.addWidget(sub)
     choice = {"v": None}
+
+    def _reopen():   # after an import / download: back on the CT step, version kept
+        QTimer.singleShot(200, lambda: _choose_dialog(rec, why, 1, choice["v"]))
     from aqt.qt import QFrame
 
     class _Opt(QFrame):
@@ -2805,13 +2824,19 @@ def _choose_dialog(rec, why):
 
     def card(key, head, body):
         opts[key] = _Opt(key, head, body)
-        v.addWidget(opts[key])
+        p1.addWidget(opts[key])
     card("normal", "Normal", "Full-detail models, sharp on high-resolution screens.")
     card("lite", "Lite", "Simplified models drawn at a lower resolution, for older or slower computers and phones.")
+    info = QLabel(why)
+    info.setWordWrap(True)
+    info.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
+    p1.addWidget(info)
+    p1.addStretch()
     # CT images: simulated only, or also the real Visible Human CT + cryosections
+    p2 = page("CT images")
     ct_head = QLabel("CT images")
-    ct_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent;margin-top:6px")
-    v.addWidget(ct_head)
+    ct_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent")
+    p2.addWidget(ct_head)
     ct_choice = {"v": _real_level()}
     ct_opts = {}
 
@@ -2819,7 +2844,7 @@ def _choose_dialog(rec, why):
         def mouseReleaseEvent(self, e):
             if self.key != "off" and not _real_available(self.key):
                 dlg.reject()                               # not on this computer yet: import, then reopen
-                get_real_ct(self.key, lambda: QTimer.singleShot(200, lambda: _choose_dialog(rec, why)))
+                get_real_ct(self.key, _reopen)
                 return
             ct_choice["v"] = self.key
             for k, w in ct_opts.items():
@@ -2852,7 +2877,7 @@ def _choose_dialog(rec, why):
         w = _CtOpt(key, head, body); w.setProperty("rec", False); w.setProperty("sel", key == ct_choice["v"])
         if key != "off" and not _real_available(key):
             w.setStyleSheet("QFrame#jkaOpt{background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.18)}")
-        ct_opts[key] = w; v.addWidget(w)
+        ct_opts[key] = w; p2.addWidget(w)
     _none = not (_real_available("low") or _real_available("high"))
     ct_note = QLabel("Real CT isn't bundled with Janki: it comes from the NLM Visible Human Project. Click a Real option "
                      "to download it from NLM, or import NLM's CT slices (cvm####f.png / cvf####f.png) or a prepared set "
@@ -2860,14 +2885,12 @@ def _choose_dialog(rec, why):
                      "Import NLM's CT slices (cvm####f.png / cvf####f.png) or a prepared set (.zip).")
     ct_note.setWordWrap(True)
     ct_note.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
-    v.addWidget(ct_note)
+    p2.addWidget(ct_note)
     imp = QPushButton("Import real CT images…")
     imp.setStyleSheet("QPushButton{padding:4px 12px;border-radius:8px;background:rgba(255,255,255,.07);"
                       "border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.85)}"
                       "QPushButton:hover{background:rgba(255,255,255,.12)}")
 
-    def _reopen():
-        QTimer.singleShot(200, lambda: _choose_dialog(rec, why))       # reopen with the new option
 
     def _imp():
         dlg.reject()
@@ -2884,23 +2907,25 @@ def _choose_dialog(rec, why):
         from aqt.utils import openLink
         openLink("https://www.nlm.nih.gov/research/visible/visible_human.html")
     nlm.clicked.connect(_nlm)
-    imp_row = QHBoxLayout(); imp_row.addWidget(imp); imp_row.addWidget(nlm); imp_row.addStretch(); v.addLayout(imp_row)
+    imp_row = QHBoxLayout(); imp_row.addWidget(imp); imp_row.addWidget(nlm); imp_row.addStretch(); p2.addLayout(imp_row)
+    p2.addStretch()
     # Cadaver photos: the user's own BlueLink Atlas deck, matched onto the 3D cards on this Mac
     bl_choice = {"v": False}
     bl_path = {"v": None}
     if sys.platform == "darwin":
+        p3 = page("Cadaver photos")
         bl_head = QLabel("Cadaver photos")
-        bl_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent;margin-top:6px")
-        v.addWidget(bl_head)
+        bl_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent")
+        p3.addWidget(bl_head)
 
-        bl_info = QLabel("Optional: choose your <a style='color:#5fc8ff' href='https://www.reddit.com/r/medicalschoolanki/comments/g4j4o9/a_complete_umich_cadaver_deck/'>BlueLink Atlas deck</a> (.apkg). On OK, its labelled photos are matched "
+        bl_info = QLabel("Optional: choose your <a style='color:#5fc8ff' href='https://www.reddit.com/r/medicalschoolanki/comments/g4j4o9/a_complete_umich_cadaver_deck/'>BlueLink Atlas deck</a> (.apkg). On Set up, its labelled photos are matched "
                          "to the 3D cards on this Mac (a minute or two) and a cadaver-photo study deck is built. "
                          "Nothing is uploaded.")
         bl_info.setWordWrap(True)
         bl_info.setTextFormat(Qt.TextFormat.RichText)
         bl_info.setOpenExternalLinks(True)
         bl_info.setStyleSheet("color:rgba(255,255,255,.66);font-size:12.5px;background:transparent")
-        v.addWidget(bl_info)
+        p3.addWidget(bl_info)
         bl_btn = QPushButton("Choose BlueLink deck…")
         bl_btn.setStyleSheet(imp.styleSheet())
         bl_file = QLabel("No file chosen")
@@ -2925,28 +2950,42 @@ def _choose_dialog(rec, why):
         bl_btn.clicked.connect(_bl_pick)
         bl_clear.clicked.connect(lambda: _bl_set(None))
         bl_row = QHBoxLayout(); bl_row.addWidget(bl_btn); bl_row.addWidget(bl_file, 1); bl_row.addWidget(bl_clear)
-        v.addLayout(bl_row)
-    info = QLabel(why)
-    info.setWordWrap(True)
-    info.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
-    v.addWidget(info)
+        p3.addLayout(bl_row)
+        p3.addStretch()
     row = QHBoxLayout()
     cancel = QPushButton("Cancel")
     cancel.setStyleSheet("QPushButton{padding:5px 14px;border-radius:8px;background:rgba(255,255,255,.07);"
                          "border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.8)}"
                          "QPushButton:hover{background:rgba(255,255,255,.12)}")
     cancel.clicked.connect(dlg.reject)
-    ok = QPushButton("OK")
+    back = QPushButton("Back")
+    back.setStyleSheet(cancel.styleSheet())
+    ok = QPushButton("Next")
     ok.setDefault(True)
     ok.setStyleSheet("QPushButton{padding:5px 20px;border-radius:8px;font-weight:600;color:#06202c;"
                      "background:rgba(95,200,255,.92);border:1px solid rgba(95,200,255,1)}"
                      "QPushButton:hover{background:rgba(125,212,255,1)}")
-    ok.clicked.connect(dlg.accept)
+    def show_step(i):
+        stack.setCurrentIndex(i)
+        step_lbl.setText("Step %d of %d · %s" % (i + 1, len(pages), names[i]))
+        back.setVisible(i > 0)
+        ok.setText("Set up" if i == len(pages) - 1 else "Next")
+
+    def _next():
+        i = stack.currentIndex()
+        if i < len(pages) - 1:
+            show_step(i + 1)
+        else:
+            dlg.accept()
+    ok.clicked.connect(_next)
+    back.clicked.connect(lambda: show_step(max(0, stack.currentIndex() - 1)))
     row.addWidget(cancel)
     row.addStretch()
+    row.addWidget(back)
     row.addWidget(ok)
     v.addLayout(row)
-    select(rec)
+    select(ver or rec)
+    show_step(min(step, len(pages) - 1))
     # wrapped labels: fix the width first so Qt measures their wrapped height (else the last lines get cut)
     dlg.setFixedWidth(480)
     for lbl in dlg.findChildren(QLabel):
