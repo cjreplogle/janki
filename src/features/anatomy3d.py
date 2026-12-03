@@ -2771,10 +2771,12 @@ def _choose_dialog(rec, why):
         bl_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent;margin-top:6px")
         v.addWidget(bl_head)
 
-        bl_info = QLabel("Optional: choose your BlueLink Atlas deck (.apkg). On OK, its labelled photos are matched "
+        bl_info = QLabel("Optional: choose your <a style='color:#5fc8ff' href='https://www.reddit.com/r/medicalschoolanki/comments/g4j4o9/a_complete_umich_cadaver_deck/'>BlueLink Atlas deck</a> (.apkg). On OK, its labelled photos are matched "
                          "to the 3D cards on this Mac (a minute or two) and a cadaver-photo study deck is built. "
                          "Nothing is uploaded.")
         bl_info.setWordWrap(True)
+        bl_info.setTextFormat(Qt.TextFormat.RichText)
+        bl_info.setOpenExternalLinks(True)
         bl_info.setStyleSheet("color:rgba(255,255,255,.66);font-size:12.5px;background:transparent")
         v.addWidget(bl_info)
         bl_btn = QPushButton("Choose BlueLink deck…")
