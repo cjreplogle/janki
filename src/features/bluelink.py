@@ -225,6 +225,10 @@ def import_bluelink():
             showInfo("BlueLink import didn't work:\n\n%s" % exc)
             return
         n = _apply(out)
+        try:
+            a3.build_cadaver_deck()      # the photo cards as their own (syncing) filtered deck
+        except Exception as exc:
+            log("bluelink: cadaver deck: %s" % exc)
         showInfo("BlueLink: read %d of %d labels, matched %d structures, updated %d cards.\n\n"
                  "Open a 3D anatomy card → Imaging → Cadaver. Photos stay on your devices only "
                  "(they sync through your own AnkiWeb account like any of your media)." % (st["read"], st["cards"], st["structures"], n))

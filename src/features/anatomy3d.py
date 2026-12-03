@@ -2699,7 +2699,7 @@ def _choose_dialog(rec, why):
         bl = _BlOpt("bluelink", "Add my BlueLink photos",
                     "Optional. Have your BlueLink Atlas deck (.apkg) downloaded; after setup you'll pick it. "
                     "Each labelled photo is read on this Mac and matched to its 3D card (Imaging → Cadaver), "
-                    "about a minute or two. Nothing is uploaded; photos sync only through your own AnkiWeb.")
+                    "about a minute or two, and a cadaver-photo study deck is built from them. Nothing is uploaded; photos sync only through your own AnkiWeb.")
         bl.setProperty("rec", False)
         v.addWidget(bl)
     info = QLabel(why)
@@ -2810,9 +2810,6 @@ def install():
     act = QAction("Janki: Set up 3D anatomy cards", mw)
     act.triggered.connect(choose_setup)
     mw.form.menuTools.addAction(act)
-    act3 = QAction("Janki: Build cadaver-photo study deck", mw)
-    act3.triggered.connect(lambda: build_cadaver_deck(True))
-    mw.form.menuTools.addAction(act3)
     try:
         _hooks()
     except Exception as e:
