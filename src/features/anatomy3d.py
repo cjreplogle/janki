@@ -2771,10 +2771,9 @@ def _choose_dialog(rec, why):
         bl_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent;margin-top:6px")
         v.addWidget(bl_head)
 
-        bl_info = QLabel("Optional: choose your downloaded BlueLink Atlas deck (.apkg). On OK, each labelled photo "
-                         "is read on this Mac and matched to its 3D card (Imaging → Cadaver), about a minute or two, "
-                         "and a cadaver-photo study deck is built. Nothing is uploaded; photos sync only through "
-                         "your own AnkiWeb.")
+        bl_info = QLabel("Optional: choose your BlueLink Atlas deck (.apkg). On OK, its labelled photos are matched "
+                         "to the 3D cards on this Mac (a minute or two) and a cadaver-photo study deck is built. "
+                         "Nothing is uploaded.")
         bl_info.setWordWrap(True)
         bl_info.setStyleSheet("color:rgba(255,255,255,.66);font-size:12.5px;background:transparent")
         v.addWidget(bl_info)
@@ -2824,7 +2823,12 @@ def _choose_dialog(rec, why):
     row.addWidget(ok)
     v.addLayout(row)
     select(rec)
-    dlg.setMinimumWidth(440)
+    # wrapped labels: fix the width first so Qt measures their wrapped height (else the last lines get cut)
+    dlg.setFixedWidth(480)
+    for lbl in dlg.findChildren(QLabel):
+        if lbl.wordWrap():
+            lbl.setMinimumHeight(lbl.heightForWidth(480 - 2 * 24))
+    dlg.adjustSize()
     if not dlg.exec():
         return
     try:
