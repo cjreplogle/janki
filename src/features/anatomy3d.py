@@ -287,6 +287,44 @@ def _real_available(level):
         return False
 
 
+def import_real_ct():
+    """Copy a Visible Human set (a .zip of the processed _jk3d_vhm* / _jk3d_vhf* files, nested folders
+    fine) into the add-on's assets. MRI files are skipped. Returns True when something was imported."""
+    import zipfile
+    from aqt.qt import QFileDialog
+    path, _ = QFileDialog.getOpenFileName(mw, "Choose a real CT image set (.zip)",
+                                          os.path.expanduser("~/Downloads"), "Zip archive (*.zip)")
+    if not path:
+        return False
+    got = {"low": 0, "high": 0}
+    try:
+        with zipfile.ZipFile(path) as z:
+            for info in z.infolist():
+                name = os.path.basename(info.filename)
+                if info.is_dir() or "_mri" in name:
+                    continue
+                for level, (sub, pre) in _REAL_SETS.items():
+                    if name.startswith(pre) and re.fullmatch(r"[\w.\-]+", name):
+                        d = os.path.join(_ASSETS, sub)
+                        os.makedirs(d, exist_ok=True)
+                        with z.open(info) as src, open(os.path.join(d, name), "wb") as dst:
+                            while True:
+                                chunk = src.read(1 << 20)
+                                if not chunk:
+                                    break
+                                dst.write(chunk)
+                        got[level] += 1
+    except Exception as exc:
+        showInfo("Couldn't import that file:\n\n%s" % exc)
+        return False
+    if not any(got.values()):
+        showInfo("No real CT images found in that file (expected names starting _jk3d_vhm or _jk3d_vhf).")
+        return False
+    tooltip("Imported %s." % ", ".join("%d %s files" % (n, "male" if k == "low" else "female")
+                                       for k, n in got.items() if n))
+    return True
+
+
 def _real_level():
     try:
         v = mw.col.get_config("jka3d_real", "off")
@@ -2679,11 +2717,23 @@ def _choose_dialog(rec, why):
              "and cryosections in every plane, with a finer 3D preview when enlarged. %.0f MB." % _real_size_mb("high"))) if o[0] == "off" or _real_available(o[0])]:
         w = _CtOpt(key, head, body); w.setProperty("rec", False); w.setProperty("sel", key == ct_choice["v"])
         ct_opts[key] = w; v.addWidget(w)
-    if len(ct_opts) == 1:
-        ct_note = QLabel("Real CT and cryosection images (NLM Visible Human) aren't included with Janki.")
-        ct_note.setWordWrap(True)
-        ct_note.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
-        v.addWidget(ct_note)
+    ct_note = QLabel("Real CT and cryosection images (NLM Visible Human) aren't included with Janki. "
+                     "If you have a set (a .zip of _jk3d_vhm… / _jk3d_vhf… files), import it here." if len(ct_opts) == 1
+                     else "Have another set? Import a .zip of _jk3d_vhm… / _jk3d_vhf… files.")
+    ct_note.setWordWrap(True)
+    ct_note.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
+    v.addWidget(ct_note)
+    imp = QPushButton("Import real CT images…")
+    imp.setStyleSheet("QPushButton{padding:4px 12px;border-radius:8px;background:rgba(255,255,255,.07);"
+                      "border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.85)}"
+                      "QPushButton:hover{background:rgba(255,255,255,.12)}")
+
+    def _imp():
+        if import_real_ct():
+            dlg.reject()
+            QTimer.singleShot(200, lambda: _choose_dialog(rec, why))   # reopen with the new option
+    imp.clicked.connect(_imp)
+    imp_row = QHBoxLayout(); imp_row.addWidget(imp); imp_row.addStretch(); v.addLayout(imp_row)
     # Cadaver photos: the user's own BlueLink Atlas deck, matched onto the 3D cards on this Mac
     bl_choice = {"v": False}
     if sys.platform == "darwin":
