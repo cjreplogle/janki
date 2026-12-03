@@ -2736,22 +2736,43 @@ def _choose_dialog(rec, why):
     imp_row = QHBoxLayout(); imp_row.addWidget(imp); imp_row.addStretch(); v.addLayout(imp_row)
     # Cadaver photos: the user's own BlueLink Atlas deck, matched onto the 3D cards on this Mac
     bl_choice = {"v": False}
+    bl_path = {"v": None}
     if sys.platform == "darwin":
         bl_head = QLabel("Cadaver photos")
         bl_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent;margin-top:6px")
         v.addWidget(bl_head)
 
+        def _bl_mark(on):
+            bl_choice["v"] = on
+            bl.setProperty("sel", on)
+            bl.style().unpolish(bl); bl.style().polish(bl); bl.update()
+
         class _BlOpt(_Opt):
             def mouseReleaseEvent(self, e):
-                bl_choice["v"] = not bl_choice["v"]
-                self.setProperty("sel", bl_choice["v"])
-                self.style().unpolish(self); self.style().polish(self); self.update()
+                if bl_path["v"]:
+                    _bl_mark(not bl_choice["v"])     # file chosen: click turns the step on / off
+                else:
+                    _bl_pick()                        # no file yet: click picks one
         bl = _BlOpt("bluelink", "Add my BlueLink photos",
-                    "Optional. Have your BlueLink Atlas deck (.apkg) downloaded; after setup you'll pick it. "
+                    "Optional. Choose your downloaded BlueLink Atlas deck (.apkg) below. "
                     "Each labelled photo is read on this Mac and matched to its 3D card (Imaging → Cadaver), "
                     "about a minute or two, and a cadaver-photo study deck is built from them. Nothing is uploaded; photos sync only through your own AnkiWeb.")
         bl.setProperty("rec", False)
         v.addWidget(bl)
+        bl_btn = QPushButton("Choose BlueLink deck…")
+        bl_btn.setStyleSheet(imp.styleSheet())
+        bl_file = QLabel("No file chosen")
+        bl_file.setStyleSheet("color:rgba(255,255,255,.55);font-size:11.5px;background:transparent")
+
+        def _bl_pick():
+            from . import bluelink
+            p = bluelink.choose_apkg(dlg)
+            if p:
+                bl_path["v"] = p
+                bl_file.setText(os.path.basename(p))
+                _bl_mark(True)
+        bl_btn.clicked.connect(_bl_pick)
+        bl_row = QHBoxLayout(); bl_row.addWidget(bl_btn); bl_row.addWidget(bl_file, 1); v.addLayout(bl_row)
     info = QLabel(why)
     info.setWordWrap(True)
     info.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
@@ -2784,10 +2805,10 @@ def _choose_dialog(rec, why):
         setup()
     elif choice["v"] == "lite":
         setup_lite()
-    if bl_choice["v"]:
+    if bl_choice["v"] and bl_path["v"]:
         def _bl():
             from . import bluelink
-            bluelink.import_bluelink()
+            bluelink.import_bluelink(bl_path["v"])
         QTimer.singleShot(400, _bl)
 
 

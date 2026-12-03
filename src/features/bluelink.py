@@ -204,12 +204,17 @@ def _apply(out):
     return n
 
 
-def import_bluelink():
+def choose_apkg(parent=None):
+    path, _ = QFileDialog.getOpenFileName(parent or mw, "Choose your BlueLink Atlas deck (.apkg)",
+                                          os.path.expanduser("~/Downloads"), "Anki deck package (*.apkg)")
+    return path or None
+
+
+def import_bluelink(path=None):
     from . import anatomy3d as a3
     if mw.col is None:
         return
-    start = os.path.expanduser("~/Downloads")
-    path, _ = QFileDialog.getOpenFileName(mw, "Choose your BlueLink Atlas deck (.apkg)", start, "Anki deck package (*.apkg)")
+    path = path or choose_apkg()
     if not path:
         return
     try:
