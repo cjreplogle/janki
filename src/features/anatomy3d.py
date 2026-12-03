@@ -2742,37 +2742,38 @@ def _choose_dialog(rec, why):
         bl_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent;margin-top:6px")
         v.addWidget(bl_head)
 
-        def _bl_mark(on):
-            bl_choice["v"] = on
-            bl.setProperty("sel", on)
-            bl.style().unpolish(bl); bl.style().polish(bl); bl.update()
-
-        class _BlOpt(_Opt):
-            def mouseReleaseEvent(self, e):
-                if bl_path["v"]:
-                    _bl_mark(not bl_choice["v"])     # file chosen: click turns the step on / off
-                else:
-                    _bl_pick()                        # no file yet: click picks one
-        bl = _BlOpt("bluelink", "Add my BlueLink photos",
-                    "Optional. Choose your downloaded BlueLink Atlas deck (.apkg) below. "
-                    "Each labelled photo is read on this Mac and matched to its 3D card (Imaging → Cadaver), "
-                    "about a minute or two, and a cadaver-photo study deck is built from them. Nothing is uploaded; photos sync only through your own AnkiWeb.")
-        bl.setProperty("rec", False)
-        v.addWidget(bl)
+        bl_info = QLabel("Optional: choose your downloaded BlueLink Atlas deck (.apkg). On OK, each labelled photo "
+                         "is read on this Mac and matched to its 3D card (Imaging → Cadaver), about a minute or two, "
+                         "and a cadaver-photo study deck is built. Nothing is uploaded; photos sync only through "
+                         "your own AnkiWeb.")
+        bl_info.setWordWrap(True)
+        bl_info.setStyleSheet("color:rgba(255,255,255,.66);font-size:12.5px;background:transparent")
+        v.addWidget(bl_info)
         bl_btn = QPushButton("Choose BlueLink deck…")
         bl_btn.setStyleSheet(imp.styleSheet())
         bl_file = QLabel("No file chosen")
         bl_file.setStyleSheet("color:rgba(255,255,255,.55);font-size:11.5px;background:transparent")
+        bl_clear = QPushButton("Clear")
+        bl_clear.setStyleSheet(imp.styleSheet())
+        bl_clear.hide()
+
+        def _bl_set(p):
+            bl_path["v"] = p
+            bl_choice["v"] = bool(p)
+            bl_file.setText(os.path.basename(p) if p else "No file chosen")
+            bl_file.setStyleSheet("color:%s;font-size:11.5px;background:transparent"
+                                  % ("rgba(95,200,255,.95)" if p else "rgba(255,255,255,.55)"))
+            bl_clear.setVisible(bool(p))
 
         def _bl_pick():
             from . import bluelink
             p = bluelink.choose_apkg(dlg)
             if p:
-                bl_path["v"] = p
-                bl_file.setText(os.path.basename(p))
-                _bl_mark(True)
+                _bl_set(p)
         bl_btn.clicked.connect(_bl_pick)
-        bl_row = QHBoxLayout(); bl_row.addWidget(bl_btn); bl_row.addWidget(bl_file, 1); v.addLayout(bl_row)
+        bl_clear.clicked.connect(lambda: _bl_set(None))
+        bl_row = QHBoxLayout(); bl_row.addWidget(bl_btn); bl_row.addWidget(bl_file, 1); bl_row.addWidget(bl_clear)
+        v.addLayout(bl_row)
     info = QLabel(why)
     info.setWordWrap(True)
     info.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
