@@ -2721,7 +2721,8 @@ def _choose_dialog(rec, why):
         w = _CtOpt(key, head, body); w.setProperty("rec", False); w.setProperty("sel", key == ct_choice["v"])
         ct_opts[key] = w; v.addWidget(w)
     ct_note = QLabel("Real CT and cryosection images (NLM Visible Human) aren't included with Janki. "
-                     "If you have a set (a .zip of _jk3d_vhm… / _jk3d_vhf… files), import it here." if len(ct_opts) == 1
+                     "They come from the NLM Visible Human Project (link below); import a prepared set "
+                     "(a .zip of _jk3d_vhm… / _jk3d_vhf… files) here." if len(ct_opts) == 1
                      else "Have another set? Import a .zip of _jk3d_vhm… / _jk3d_vhf… files.")
     ct_note.setWordWrap(True)
     ct_note.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
@@ -2736,7 +2737,17 @@ def _choose_dialog(rec, why):
             dlg.reject()
             QTimer.singleShot(200, lambda: _choose_dialog(rec, why))   # reopen with the new option
     imp.clicked.connect(_imp)
-    imp_row = QHBoxLayout(); imp_row.addWidget(imp); imp_row.addStretch(); v.addLayout(imp_row)
+    nlm = QPushButton("Visible Human Project (NLM) ↗")
+    nlm.setToolTip("The original images: U.S. National Library of Medicine, Visible Human Project")
+    nlm.setStyleSheet("QPushButton{padding:4px 6px;border:none;background:transparent;color:rgba(95,200,255,.95)}"
+                      "QPushButton:hover{text-decoration:underline}")
+    nlm.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def _nlm():
+        from aqt.utils import openLink
+        openLink("https://www.nlm.nih.gov/research/visible/visible_human.html")
+    nlm.clicked.connect(_nlm)
+    imp_row = QHBoxLayout(); imp_row.addWidget(imp); imp_row.addWidget(nlm); imp_row.addStretch(); v.addLayout(imp_row)
     # Cadaver photos: the user's own BlueLink Atlas deck, matched onto the 3D cards on this Mac
     bl_choice = {"v": False}
     bl_path = {"v": None}
