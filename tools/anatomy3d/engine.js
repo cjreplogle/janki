@@ -11,6 +11,7 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 const FADE_TOP = 0.09, FADE_BOT = 0.20;
 
 const COL = {bone: 0xe9dfc6, muscle: 0xa8473f, nerve: 0xf0c541, vessel: 0xe3262c, vein: 0x2f6bff, ligament: 0xc3ccd6, capsule: 0xa9adb3};   // ligaments: cool silvery white, distinct from bone
+const NHL = 0xb6f03c;
 const HL = 0x35c8ff, OK = 0x38d97a, BAD = 0xff5050, ORIG = 0xff9326, INS = 0xb46bff;
 const REGIONS = {   // y-range (m) of the model kept in view
   hip: [0.62, 1.12], gluteal: [0.62, 1.12], thigh: [0.36, 1.0], knee: [0.3, 0.6],
@@ -1052,7 +1053,8 @@ function mount(root, cfg) {
       m.transparent = a < 1; m.opacity = a; m.depthWrite = true;
       p.mesh.renderOrder = a < 1 ? 1 + parts.indexOf(p) / 10000 : 0; };
     // highlight = a translucent blue tint over the structure's own colour (texture/shape still read)
-    const hl = p => (p.layer === 'vessel' || p.layer === 'vein')
+    const hl = p => p.layer === 'nerve' ? paint(p, NHL, 0x2a4000)   // nerves: yellow-green (blue reads as a vein)
+      : (p.layer === 'vessel' || p.layer === 'vein')
       ? paint(p, p.layer === 'vein' ? 0x4f8cff : 0xff3b3b, p.layer === 'vein' ? 0x0b2a80 : 0x6a0a0a)   // arteries bright red, veins bright blue
       : paint(p, new THREE.Color(p.mesh.userData.base).lerp(new THREE.Color(HL), 0.6).getHex(), 0x0a2c3c);
     const labels = [];   // {text, part(s), cls}
@@ -1211,7 +1213,7 @@ function mount(root, cfg) {
         if (back) linked.sort((a, b) => b.box.getSize(new THREE.Vector3()).length() - a.box.getSize(new THREE.Vector3()).length())
           .slice(0, 4).forEach(q => minor.push({text: q.name, parts: [q], cls: 'minor'}));
       }
-      target.forEach(p => { p.mesh.visible = true; if (vl) hl(p); else paint(p, HL, 0x0a3a50); });
+      target.forEach(p => { p.mesh.visible = true; if (vl) hl(p); else paint(p, p.layer === 'nerve' ? NHL : HL, p.layer === 'nerve' ? 0x2a4000 : 0x0a3a50); });
       if (back) labels.push({text: cfg.name, parts: target, cls: 'hl'});
     } else if (mode === 'action') {
       target.forEach(hl); xray = target;
@@ -1954,6 +1956,8 @@ function mount(root, cfg) {
         byName(nm).forEach(p => { if (target.includes(p)) return;
           if (glass) { ghost(p, 0.22); p._a = 0.22; p._glass = true; } else reflect(p); });
       });
+      // the palmar aponeurosis sheathes the whole palm: always lifted out of the way (Reset brings it back)
+      parts.forEach(p => { if (p.mesh.visible && /palmar aponeurosis/i.test(p.name) && !target.includes(p)) reflect(p); });
       if (!target.length || (mode === 'find' && !back) || mode === 'peel') return;
       const cnt = new Map(); let tot = 0;
       samples.forEach(sv => {
@@ -4117,5 +4121,5 @@ function mount(root, cfg) {
   return view;
 }
 
-window.JKANAT = {v: 125, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
+window.JKANAT = {v: 127, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
 (window.__jkaQ || []).splice(0).forEach(f => f());

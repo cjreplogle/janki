@@ -27,7 +27,7 @@ from aqt.utils import showInfo, tooltip
 from ..util.config import log
 
 MODEL_NAME = "Janki Anatomy 3D"
-ENGINE = "_jk3d-anat-125.js"   # bump on engine changes that must reach phones (AnkiMobile caches)
+ENGINE = "_jk3d-anat-127.js"   # bump on engine changes that must reach phones (AnkiMobile caches)
 LOWER_LIMB = "_jk3d_lowerlimb2.glb"   # bump the name when the model changes (phones cache by name)
 UPPER_LIMB = "_jk3d_upperlimb2.glb"
 TRUNK = "_jk3d_trunk8.glb"   # shared context (CT); also the base for future back / thorax cards
@@ -83,7 +83,7 @@ function go(){var r=root.getAttribute('data-real');
   var h=P[pre];if(!h)root.setAttribute('data-real','0');
   else{root.setAttribute('data-cryo',h.cryo?'1':'0');root.setAttribute('data-mri',h.mri?'1':'0');}}
  window.JKANAT.mount(root,cfg);}
-if(window.JKANAT&&window.JKANAT.v>=125){go();return;}
+if(window.JKANAT&&window.JKANAT.v>=127){go();return;}
 (window.__jkaQ=window.__jkaQ||[]).push(go);
 if(window.__jkaLoading)return;window.__jkaLoading=1;
 fetch('""" + ENGINE + r"""',{cache:'no-cache'}).then(function(r){if(!r.ok)throw r.status;return r.text();})

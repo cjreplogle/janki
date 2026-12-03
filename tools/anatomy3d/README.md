@@ -4,7 +4,7 @@ Builds the Janki 3D anatomy assets.
           draco3dgltf@1.5.7 meshoptimizer@0.22.0 three@0.160.0 three-mesh-bvh@0.7.8 esbuild@0.24.0
     # source models: ../za/{skeletal,muscular,nervous,cardiovascular}.glb from github.com/nqwrc/3d-anatomy
     node build.mjs                        # -> lowerlimb.glb  (copy to assets/anatomy3d/_jk3d_lowerlimb.glb)
-    npx esbuild engine.js --bundle --minify --format=iife --target=es2019 --outfile=_jk3d-anat-125.js
+    npx esbuild engine.js --bundle --minify --format=iife --target=es2019 --outfile=_jk3d-anat-127.js
     # byte-identical rebuilds need "type": "module" in the build folder's package.json
 
 ## Upper limb

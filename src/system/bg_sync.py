@@ -164,6 +164,19 @@ def install():
             return orig_exit(self, *a, **k)
         AnkiQt.unloadProfileAndExit = unloadProfileAndExit
 
+        # Anki's profile_will_close hooks run first and empty the pages (blank glass
+        # window for ~1 s before the old hide point): hide as the profile unload starts.
+        orig_unload = AnkiQt.unloadProfile
+
+        def unloadProfile(self, *a, **k):
+            if getattr(self, "_jk_quitting", False):
+                try:
+                    self.hide()
+                except Exception:
+                    pass
+            return orig_unload(self, *a, **k)
+        AnkiQt.unloadProfile = unloadProfile
+
         # …and on quit, hide it the moment every other window has agreed to close (the
         # point past which the quit can't be cancelled). Anki only hides it after the
         # close sync and the backup, so for ~½ s an emptied glass window sat on screen.
