@@ -2708,21 +2708,36 @@ def _choose_dialog(rec, why):
 
     class _CtOpt(_Opt):
         def mouseReleaseEvent(self, e):
+            if self.key != "off" and not _real_available(self.key):
+                if import_real_ct():                       # not on this computer yet: import, then reopen
+                    dlg.reject()
+                    QTimer.singleShot(200, lambda: _choose_dialog(rec, why))
+                return
             ct_choice["v"] = self.key
             for k, w in ct_opts.items():
                 w.setProperty("sel", k == self.key)
                 w.style().unpolish(w); w.style().polish(w); w.update()
-    for key, head, body in [o for o in (
+
+    def _ct_body(level, text):
+        if not _real_available(level):
+            return text + " Not on this computer: click to import a prepared set (.zip)."
+        return text + " %.0f MB." % _real_size_mb(level)
+    _has_mri = os.path.isfile(os.path.join(_ASSETS, "vhf", "_jk3d_vhf_mri.json"))
+    for key, head, body in (
             ("off", "Simulated", "CT drawn from the 3D model. 0 MB."),
-            ("low", "Real — Male", "Visible Human male: real CT (3–5 mm slices) and cryosections in every plane, "
-             "with a 3D cut-away preview. No MRI. %.0f MB." % _real_size_mb("low")),
-            ("high", "Real — Female", "Visible Human female: real CT (1 mm slices, sharper), MRI (T1 / T2 / PD) "
-             "and cryosections in every plane, with a finer 3D preview when enlarged. %.0f MB." % _real_size_mb("high"))) if o[0] == "off" or _real_available(o[0])]:
+            ("low", "Real — Male", _ct_body("low", "Visible Human male: real CT (3–5 mm slices) and cryosections "
+                                            "in every plane, with a 3D cut-away preview.")),
+            ("high", "Real — Female", _ct_body("high", "Visible Human female: real CT (1 mm slices, sharper)%s and "
+                                               "cryosections in every plane, with a finer 3D preview when enlarged."
+                                               % (", MRI (T1 / T2 / PD)" if _has_mri else "")))):
         w = _CtOpt(key, head, body); w.setProperty("rec", False); w.setProperty("sel", key == ct_choice["v"])
+        if key != "off" and not _real_available(key):
+            w.setStyleSheet("QFrame#jkaOpt{background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.18)}")
         ct_opts[key] = w; v.addWidget(w)
+    _none = not (_real_available("low") or _real_available("high"))
     ct_note = QLabel("Real CT and cryosection images (NLM Visible Human) aren't included with Janki. "
                      "They come from the NLM Visible Human Project (link below); import a prepared set "
-                     "(a .zip of _jk3d_vhm… / _jk3d_vhf… files) here." if len(ct_opts) == 1
+                     "(a .zip of _jk3d_vhm… / _jk3d_vhf… files) here." if _none
                      else "Have another set? Import a .zip of _jk3d_vhm… / _jk3d_vhf… files.")
     ct_note.setWordWrap(True)
     ct_note.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
