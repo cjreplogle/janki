@@ -2309,7 +2309,8 @@ function mount(root, cfg) {
                 fetchMeta().then(() => { if (!vol) return; try { CARDM = buildCardMask(o.m); VR.maskKey = null; paint(); } catch (x) {} }).catch(() => {}); if (window.__jkaCardMask) window.__jkaCardMask.ms = Math.round(performance.now() - t0);
               // open on the feature itself: its middle slice, and the coronal / sagittal planes through it
               const C = CARDM && window.__jkaCardMask && window.__jkaCardMask.c;
-              if (CARDM && !CARDGO) { CARDGO = true; setTimeout(() => { try { focusView(); paint(); } catch (x) {} }, 0); }
+              // (not on the cadaver photo / simulated CT: they have their own framing; the next scan view focuses)
+              if (CARDM && !CARDGO && mode !== 'cad' && mode !== 'sim') { CARDGO = true; setTimeout(() => { try { if (mode !== 'cad' && mode !== 'sim') { focusView(); paint(); } } catch (x) {} }, 0); }
             } catch (x) { CARDM = null; }
             return o; });
         }
@@ -2557,6 +2558,7 @@ function mount(root, cfg) {
         // (re-applied on modality / plane changes until you scroll, zoom or pan yourself) ----
         let userNav = false;
         function focusView() {
+          if (mode === 'cad' || mode === 'sim') return;   // the cadaver photo / simulated CT have their own framing
           const F = window.__jkaCardMask; if (!CARDM || !F || userNav || !meta || !meta.fresh) return;
           const b = F.box, PL = F.planes;
           // each plane at the feature's widest cross-section: axial slice, coronal row, sagittal column
@@ -2629,6 +2631,7 @@ function mount(root, cfg) {
           { const c0 = (mode === 'ct' || mode === 'mri' || mode === 'cryo') ? toCanon(mode) : null; if (c0) canon = c0; }
           const keepView = (mode === 'ct' || mode === 'mri' || mode === 'cryo') && (k === 'ct' || k === 'mri' || k === 'cryo');
           wrap.classList.toggle('jka-cadmode', k === 'cad'); foot.style.setProperty('display', k === 'cad' ? 'none' : '', k === 'cad' ? 'important' : ''); mode = k; realMode = k; if (!keepView) zreset(); else if (img) img.style.transform = '';
+          if (SEG && CARDM && !CARDGO && (k === 'ct' || k === 'mri' || k === 'cryo')) { CARDGO = true; try { focusView(); } catch (x) {} }   // deferred from the cadaver photo
           if (!keepView) userNav = false;   // from a view without the shared frame (X-ray, cadaver, simulated): frame the feature
           if (!userNav && CARDM) { zreset(); focusView(); } if (window.__jkaCardImg) window.__jkaCardImg.m = k;
           // exactly one view at a time: Simulated panes, Real CT canvas or Cryosection photo   // (cadaver: no NLM caption / credit)
@@ -2814,7 +2817,11 @@ function mount(root, cfg) {
                 cv.width = Math.max(1, Math.round(vr.width * dp2)); cv.height = Math.max(1, Math.round(vr.height * dp2));
                 const RF = frameR(dp2), o = cryoOff(n), px2 = 0.66;
                 img.style.transform = ''; img.style.setProperty('object-fit', 'fill', 'important');
-                [['left', (RF.x + o[1] * RF.s) / dp2], ['top', (RF.y + o[0] * RF.s) / dp2], ['width', img.naturalWidth * px2 * RF.s / dp2], ['height', img.naturalHeight * px2 * RF.s / dp2]]
+                // the view was measured in screen px; the photo is laid out inside the card, which Janki's card zoom
+                // (CSS zoom) scales: convert, and lift the card's img max-width / max-height (they shrank it off-screen)
+                const ZF = view.offsetWidth ? vr.width / view.offsetWidth : 1;
+                img.style.setProperty('max-width', 'none', 'important'); img.style.setProperty('max-height', 'none', 'important');
+                [['left', (RF.x + o[1] * RF.s) / dp2 / ZF], ['top', (RF.y + o[0] * RF.s) / dp2 / ZF], ['width', img.naturalWidth * px2 * RF.s / dp2 / ZF], ['height', img.naturalHeight * px2 * RF.s / dp2 / ZF]]
                   .forEach(([k, v]) => img.style.setProperty(k, v + 'px', 'important'));
                 img.style.setProperty('right', 'auto', 'important'); img.style.setProperty('bottom', 'auto', 'important');
               };
@@ -4110,5 +4117,5 @@ function mount(root, cfg) {
   return view;
 }
 
-window.JKANAT = {v: 124, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
+window.JKANAT = {v: 125, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
 (window.__jkaQ || []).splice(0).forEach(f => f());
