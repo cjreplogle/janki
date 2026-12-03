@@ -49,3 +49,7 @@ the user imports them) and builds them on the user's computer; realct/*.json hol
 for that (grid, crop, per-slice pixel size read from NLM's headers, alignment). Cropped, resampled and
 compressed for study use; they may not reflect the most current or accurate data available from NLM. NLM
 does not endorse this product.
+
+Structure labels for the female CT (realct/_jk3d_vhf_seg.*): made by Janki with TotalSegmentator
+(Wasserthal et al., Apache-2.0) on the Visible Human female CT, plus Janki's fit of the 3D model onto it.
+Labels and alignment only; no NLM image data. Copied in when the female CT is built from NLM's slices.

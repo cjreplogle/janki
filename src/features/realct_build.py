@@ -245,6 +245,13 @@ class Build:
                 meta = {k: v for k, v in meta.items() if k != "fresh2"}
             with open(os.path.join(d, "_jk3d_%s.json" % s), "w", encoding="utf-8") as f:
                 json.dump(meta, f, separators=(",", ":"))
+            # Janki's own structure labels for this CT (TotalSegmentator output + model fit; no scan data),
+            # made for exactly this crop, so they line up with the CT built here
+            import shutil
+            for extra in ("_jk3d_%s_seg.json" % s, "_jk3d_%s_seg.bin.gz" % s):
+                src_x = os.path.join(_ASSETS, "realct", extra)
+                if os.path.isfile(src_x):
+                    shutil.copyfile(src_x, os.path.join(d, extra))
         except OSError as exc:
             self._finish("Couldn't save the CT: %s" % exc)
             return

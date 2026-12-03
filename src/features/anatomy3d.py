@@ -2859,7 +2859,8 @@ def _choose_dialog(rec, why, step=0, ver=None):
         if not _real_available(level):
             return ("Visible Human %s: real CT (%s). Not on this computer yet: click to download NLM's original "
                     "slices (about %d MB) and build them here." % ("male" if male else "female",
-                    "3–5 mm slices" if male else "1 mm slices, sharper", _rb.download_mb(sub)))
+                    "3–5 mm slices" if male else "1 mm slices, sharper, with the card's structure outlined",
+                    _rb.download_mb(sub)))
         full = _rb.has_full_set(sub)
         mri = (not male) and os.path.isfile(os.path.join(_ASSETS, sub, "_jk3d_vhf_mri.json"))
         what = "real CT (%s)" % ("3–5 mm slices" if male else "1 mm slices, sharper")
