@@ -74,7 +74,10 @@ var peel=txt('jka-peel');
 var cfg={model:txt('jka-model')||'""" + LOWER_LIMB + r"""',side:root.getAttribute('data-side'),
  mode:root.getAttribute('data-mode'),name:txt('jka-name'),meshes:txt('jka-meshes'),nerve:txt('jka-nerve'),
  region:txt('jka-region'),cam:txt('jka-cam'),limb:txt('jka-limb'),reflect:txt('jka-reflect'),landmark:txt('jka-landmark'),front:root.getAttribute('data-front')||'adaptive',ivl:window.__jkaIvl,xray:root.getAttribute('data-xray')==='1',origin:txt('jka-origin'),insertion:txt('jka-insertion'),peel:peel?peel.split('\n').filter(function(x){return x.trim();}):[]};
-function go(){window.JKANAT.mount(root,cfg);}
+function go(){var r=root.getAttribute('data-real');if(!r||r==='0'){window.JKANAT.mount(root,cfg);return;}
+ var pre=r==='high'?'_jk3d_vhf':'_jk3d_vhm',P=window.__jkaRealP||(window.__jkaRealP={});
+ (P[pre]||(P[pre]=fetch(pre+'.json',{cache:'no-cache'}).then(function(x){return x.ok;}).catch(function(){return false;})))
+ .then(function(ok){if(!ok)root.setAttribute('data-real','0');window.JKANAT.mount(root,cfg);});}
 if(window.JKANAT&&window.JKANAT.v>=123){go();return;}
 (window.__jkaQ=window.__jkaQ||[]).push(go);
 if(window.__jkaLoading)return;window.__jkaLoading=1;
