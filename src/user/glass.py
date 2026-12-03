@@ -1783,6 +1783,29 @@ def glass_dialog(dialog) -> None:
         pass
 
 
+def close_button_center_y(dialog):
+    """macOS: the close button's vertical centre, in points from the window's top edge
+    (None if it can't be read). Title bars differ between macOS versions and settings, so
+    content laid out level with the button has to measure it, not assume a height."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        msg, _cls = _bridge()
+        win = msg(c_void_p, c_void_p(int(dialog.winId())), b"window")
+        if not win:
+            return None
+        btn = msg(c_void_p, win, b"standardWindowButton:", (c_long,), (0,))   # NSWindowCloseButton
+        if not btn:
+            return None
+        r = msg(NSRect, btn, b"convertRect:toView:", (NSRect, c_void_p), (msg(NSRect, btn, b"bounds"), None))
+        wf = msg(NSRect, win, b"frame")
+        cy = wf.size.height - (r.origin.y + r.size.height / 2.0)   # window coords: origin bottom-left
+        return cy if 0 < cy < 80 else None
+    except Exception as exc:
+        log(f"close button centre: {exc}")
+        return None
+
+
 def hide_titlebar_extras(dialog) -> None:
     """Close-only titlebar: hide the minimize + zoom (green) buttons and the title text
     (the title string stays set, so Mission Control / the Window menu still name it)."""

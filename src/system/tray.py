@@ -1,5 +1,6 @@
 """System-tray minimize, profile autosave, and glass-window teardown."""
 
+import os
 import sys
 from aqt import mw
 from aqt.qt import QAction, QEvent, QMenu, QObject, Qt, QTimer, QSystemTrayIcon, QIcon
@@ -705,3 +706,39 @@ def _teardown_glass_windows():
 
 
 _tray_filter = _TrayFilter()
+
+
+# WorkMode (~/workmode) hot corner → "show Anki". WorkMode can bring Anki forward but can't
+# restore a window closed to the tray, so it drops a file in ~/.janki_ipc/ and we restore.
+# QFileSystemWatcher on a dedicated folder: no polling, no network.
+_ipc_watcher = None
+_IPC_DIR = os.path.expanduser("~/.janki_ipc")
+
+
+def _on_ipc_dir(_path=None) -> None:
+    req = os.path.join(_IPC_DIR, "show")
+    if not os.path.exists(req):
+        return
+    try:
+        os.remove(req)
+    except Exception:
+        pass
+    suppress_reopen(0.3)        # our own restore, not the reopen hook's
+    if not mw.isVisible() or mw.isMinimized():
+        _restore_window()
+    else:
+        mw.raise_(); mw.activateWindow()
+
+
+def install_ipc_watch() -> None:
+    global _ipc_watcher
+    if _ipc_watcher is not None:
+        return
+    try:
+        from aqt.qt import QFileSystemWatcher
+        os.makedirs(_IPC_DIR, exist_ok=True)
+        _on_ipc_dir()           # a request left over from before launch
+        _ipc_watcher = QFileSystemWatcher([_IPC_DIR], mw)
+        _ipc_watcher.directoryChanged.connect(_on_ipc_dir)
+    except Exception as e:
+        log(f"ipc watch: {e}")

@@ -11,3 +11,10 @@ safe_edition.flag
 janki-safe.ankiaddon
 load-todays-lectures.ankiaddon
 user_files/
+
+# Not shipped: Visible Human data (not redistributed), embryology prototype, local diagnostics
+assets/anatomy3d/vhm/
+assets/anatomy3d/vhf/
+assets/model3d/
+src/features/model3d.py
+src/util/spin_watch.py

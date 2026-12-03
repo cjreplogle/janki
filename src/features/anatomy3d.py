@@ -18,15 +18,16 @@ shown; Camera is a view direction (anterior, posterior, lateral, medial, anterol
 """
 import os
 import re
+import sys
 
 from aqt import mw
-from aqt.qt import QAction
+from aqt.qt import QAction, QTimer
 from aqt.utils import showInfo, tooltip
 
 from ..util.config import log
 
 MODEL_NAME = "Janki Anatomy 3D"
-ENGINE = "_jk3d-anat-80.js"   # bump on engine changes that must reach phones (AnkiMobile caches)
+ENGINE = "_jk3d-anat-123.js"   # bump on engine changes that must reach phones (AnkiMobile caches)
 LOWER_LIMB = "_jk3d_lowerlimb2.glb"   # bump the name when the model changes (phones cache by name)
 UPPER_LIMB = "_jk3d_upperlimb2.glb"
 TRUNK = "_jk3d_trunk8.glb"   # shared context (CT); also the base for future back / thorax cards
@@ -61,7 +62,7 @@ def _variant_for_current():
     top = LITE["DECK_ROOT"].split("::", 1)[0]
     return LITE if (name == top or name.startswith(top + "::")) else FULL
 FIELDS = ("Structure", "Meshes", "Region", "Camera", "Limb", "Reflect", "Landmark", "Origin", "Insertion", "Innervation",
-          "Nerve", "Action", "Peel", "Extra", "Model", "XrayID")
+          "Nerve", "Action", "Peel", "Extra", "Model", "XrayID", "Cadaver")   # Cadaver: filled locally by the BlueLink importer
 _ASSETS = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "anatomy3d")
 
 _JS = r"""<script>(function(){
@@ -74,7 +75,7 @@ var cfg={model:txt('jka-model')||'""" + LOWER_LIMB + r"""',side:root.getAttribut
  mode:root.getAttribute('data-mode'),name:txt('jka-name'),meshes:txt('jka-meshes'),nerve:txt('jka-nerve'),
  region:txt('jka-region'),cam:txt('jka-cam'),limb:txt('jka-limb'),reflect:txt('jka-reflect'),landmark:txt('jka-landmark'),front:root.getAttribute('data-front')||'adaptive',ivl:window.__jkaIvl,xray:root.getAttribute('data-xray')==='1',origin:txt('jka-origin'),insertion:txt('jka-insertion'),peel:peel?peel.split('\n').filter(function(x){return x.trim();}):[]};
 function go(){window.JKANAT.mount(root,cfg);}
-if(window.JKANAT&&window.JKANAT.v>=80){go();return;}
+if(window.JKANAT&&window.JKANAT.v>=123){go();return;}
 (window.__jkaQ=window.__jkaQ||[]).push(go);
 if(window.__jkaLoading)return;window.__jkaLoading=1;
 fetch('""" + ENGINE + r"""',{cache:'no-cache'}).then(function(r){if(!r.ok)throw r.status;return r.text();})
@@ -94,6 +95,7 @@ _DATA = """<div hidden id="jka-model">{{text:Model}}</div>
 <div hidden id="jka-reflect">{{text:Reflect}}</div>
 <div hidden id="jka-landmark">{{text:Landmark}}</div>
 <div hidden id="jka-peel">{{Peel}}</div>
+{{#Cadaver}}<div hidden id="jka-cad">{{Cadaver}}</div>{{/Cadaver}}
 """
 
 
@@ -118,6 +120,7 @@ TEMPLATES = (
     ("Identify", "Meshes", "name", "What is highlighted?", "{{Structure}}"),
     ("Locate", "Meshes", "find", "Click the <b>{{Structure}}</b>", "{{Structure}}"),
     ("Identify (X-ray)", "XrayID", "name", "What is highlighted? <span class=\"jka-xrtag\">X-ray</span>", "{{Structure}}"),
+    ("Identify (Cadaver)", "Cadaver", "name", "", "{{Structure}}"),   # no prompt: the photo's blue "?" box is the question   # only when BlueLink photos were imported
     ("Attachments", "Origin", "attach", "<b>{{Structure}}</b>: origin and insertion?", "{{Structure}}"),
     ("Innervation", "Innervation", "nerve", "<b>{{Structure}}</b>: innervation?", "{{Structure}}"),
     ("Action", "Action", "action", "<b>{{Structure}}</b>: {{#Origin}}action{{/Origin}}{{^Origin}}key facts{{/Origin}}?", "{{Structure}}"),
@@ -132,8 +135,8 @@ def _fmt(req, mode, prompt, heading, side):
         # identify/locate etc. need the meshes; peel notes have no Meshes so make no other cards
         need = "{{#%s}}{{#Meshes}}" % req if req != "Meshes" else "{{#Meshes}}"
         close = "{{/Meshes}}{{/%s}}" % req if req != "Meshes" else "{{/Meshes}}"
-    view = '<div id="jka" data-side="%s" data-mode="%s" data-front="%s"%s></div>\n' % (side, mode, _front_mode(), ' data-xray="1"' if req == "XrayID" else "")
-    body = '<div class="jka-prompt">%s</div>\n' % prompt
+    view = '<div id="jka" data-side="%s" data-mode="%s" data-front="%s" data-real="%s"%s></div>\n' % (side, mode, _front_mode(), {"off": "0"}.get(_real_level(), _real_level()), ' data-xray="1"' if req == "XrayID" else ' data-cad="1"' if req == "Cadaver" else "")
+    body = '<div class="jka-prompt">%s</div>\n' % prompt if prompt else ''
     if side == "back":
         info = '<hr id="answer">\n<div class="jka-head jka-h-%s">%s</div>\n' % (mode, heading)
         if mode != "peel":
@@ -269,13 +272,74 @@ def _ensure_model():
     return mm.by_name(MODEL_NAME)
 
 
+# Real CT + cryosections (Visible Human, NLM): "off" (simulated only), "low" = the MALE set (3–5 mm CT,
+# no MRI) or "high" = the FEMALE set (1 mm CT + MRI); shown to the user as Male / Female. Collection config; older True/False = low/off.
+_REAL_SETS = {"low": ("vhm", "_jk3d_vhm"), "high": ("vhf", "_jk3d_vhf")}
+
+
+def _real_available(level):
+    """The Visible Human sets aren't shipped (not redistributed): a level only counts when its
+    files are already on this computer."""
+    try:
+        d = os.path.join(_ASSETS, _REAL_SETS[level][0])
+        return os.path.isdir(d) and any(n.startswith(_REAL_SETS[level][1]) for n in os.listdir(d))
+    except (KeyError, OSError):
+        return False
+
+
+def _real_level():
+    try:
+        v = mw.col.get_config("jka3d_real", "off")
+    except Exception:
+        v = "off"
+    if v is True:
+        v = "low"
+    if v is False or v not in ("off", "low", "high"):
+        v = "off"
+    return v if v == "off" or _real_available(v) else "off"
+
+
+def _real_on():
+    return _real_level() != "off"
+
+
+def _real_size_mb(level="low"):
+    d = os.path.join(_ASSETS, _REAL_SETS[level][0])
+    try:
+        return sum(os.path.getsize(os.path.join(d, n)) for n in os.listdir(d)) / 1e6
+    except OSError:
+        return 0.0
+
+
 def _copy_media():
     """Copy bundled files into the media folder, replacing older copies (Anki's
     write_data would save a changed file under a new hashed name instead)."""
     mdir = mw.col.media.dir()
     _font = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts", "Lora.ttf")
-    for name in (ENGINE, LOWER_LIMB, UPPER_LIMB, TRUNK, "_jk3d_lora.ttf"):
-        with open(_font if name == "_jk3d_lora.ttf" else os.path.join(_ASSETS, name), "rb") as f:
+    # Visible Human (NLM) real CT + cryosections for the CT view — only the chosen set is installed
+    lvl = _real_level()
+    sub, pre = _REAL_SETS.get(lvl, _REAL_SETS["low"])
+    _vhm = os.path.join(_ASSETS, sub)
+    vhm = sorted(n for n in os.listdir(_vhm) if n.startswith(pre)) if (lvl != "off" and os.path.isdir(_vhm)) else []
+    for n in os.listdir(mdir):   # the other set (or both, when off): removed
+        if (n.startswith("_jk3d_vhm") or n.startswith("_jk3d_vhf")) and n not in vhm:
+            try:
+                os.remove(os.path.join(mdir, n))
+            except OSError:
+                pass
+    # superseded engines / model versions: nothing loads them any more, but they'd keep syncing
+    keep = {ENGINE, FULL["LOWER_LIMB"], FULL["UPPER_LIMB"], FULL["TRUNK"],
+            LITE["LOWER_LIMB"], LITE["UPPER_LIMB"], LITE["TRUNK"]}
+    for n in os.listdir(mdir):
+        if n not in keep and re.fullmatch(r"_jk3d-anat-\d+\.js|_jk3d_(lowerlimb|upperlimb|trunk)\d*(_lite)?\.glb", n):
+            try:
+                os.remove(os.path.join(mdir, n))
+            except OSError:
+                pass
+    for name in (ENGINE, LOWER_LIMB, UPPER_LIMB, TRUNK, "_jk3d_skull1.glb", "_jk3d_lora.ttf", *vhm):   # skull: X-ray whole skeleton
+        src = (_font if name == "_jk3d_lora.ttf" else
+               os.path.join(_vhm, name) if name in vhm else os.path.join(_ASSETS, name))
+        with open(src, "rb") as f:
             data = f.read()
         dst = os.path.join(mdir, name)
         try:
@@ -1596,7 +1660,7 @@ PEELS = [
 OSTEO_SUBS = {"Osteology", "Hip Bone Landmarks", "Femur Landmarks", "Tibia & Fibula", "Tarsal Bones", "Foot Bones",
               "Scapula", "Clavicle", "Humerus", "Radius", "Ulna", "Carpal Bones", "Hand Bones", "Upper Limb Bones",
               "Vertebral Column", "Cervical Vertebra (C4)", "Thoracic Vertebra (T6)", "Lumbar Vertebra (L3)"}
-TYPE_DECK = {"Identify": "Identification", "Identify (X-ray)": "Identification::Imaging", "Locate": "Click", "Attachments": "Attachments",
+TYPE_DECK = {"Identify": "Identification", "Identify (X-ray)": "Identification::Imaging", "Identify (Cadaver)": "Cadaver", "Locate": "Click", "Attachments": "Attachments",
              "Innervation": "Innervations", "Action": "Actions", "Peel": "Peel"}
 
 
@@ -1738,7 +1802,7 @@ def _sort_by_type(placed):
 
 
 # ---- Deck overview: pick which card types to study ----
-_TYPES = (("Identify", "ID"), ("Identify (X-ray)", "X-ray"), ("Locate", "Click"), ("Attachments", "Attachments"),
+_TYPES = (("Identify", "ID"), ("Identify (X-ray)", "X-ray"), ("Identify (Cadaver)", "Cadaver"), ("Locate", "Click"), ("Attachments", "Attachments"),
           ("Innervation", "Innervations"), ("Action", "Actions"))
 STUDY_DECK = "Janki 3D · Study"
 
@@ -1877,6 +1941,10 @@ def _on_js_one(handled, msg, context):
                 return (True, None)
             mw.col.set_config("jka3d_types", sorted(on))   # the chip already toggled itself in the page
             apply_types(refresh=True)
+            try:
+                order_new()   # re-mix the now-active types (cadaver photos among ID cards)
+            except Exception as _e:
+                log("anatomy3d order: %s" % _e)
         elif msg.startswith("jka3d:front:"):
             v = msg[len("jka3d:front:"):]
             if v in dict(FRONT_MODES) and v != _front_mode():
@@ -1901,6 +1969,34 @@ def apply_types(refresh=False):
     return a1[0] + a2[0], a1[1] + a2[1]
 
 
+PRESET = "Janki 3D Anatomy"
+
+
+def _ensure_preset():
+    """The 3D decks get their own options preset (a copy of the one they use) whose new cards are
+    shown in the order Janki sets (order gathered) — Anki's default sorts by card type, which put
+    every ID / Click card before any cadaver photo. Other decks' options are untouched."""
+    col = mw.col
+    top = DECK_ROOT.split("::", 1)[0]
+    decks = [d for d in col.decks.all_names_and_ids() if d.name == top or d.name.startswith(top + "::")]
+    if not decks:
+        return
+    conf = next((c for c in col.decks.all_config() if c.get("name") == PRESET), None)
+    if conf is None:
+        d0 = col.decks.get(decks[0].id)
+        src = col.decks.get_config(d0.get("conf", 1)) if not d0.get("dyn") else None
+        conf = col.decks.add_config(PRESET, clone_from=src)
+    if conf.get("newSortOrder") != 1:
+        conf["newSortOrder"] = 1   # NO_SORT = "Order gathered" (gather: ascending position)
+        conf["newGatherPriority"] = 1
+        col.decks.update_config(conf)
+    for dn in decks:
+        d = col.decks.get(dn.id)
+        if d and not d.get("dyn") and d.get("conf") != conf["id"]:
+            d["conf"] = conf["id"]
+            col.decks.save(d)
+
+
 def order_new():
     """New-card order: every ID / Click card first (per structure: ID then Click), then the
     X-ray IDs, then key facts / attachments / innervations. Only unseen cards move."""
@@ -1909,13 +2005,60 @@ def order_new():
     if not m:
         return 0
     names = {t["ord"]: t["name"] for t in m["tmpls"]}
-    rank = {"Identify": 0, "Locate": 1, "Identify (X-ray)": 2, "Action": 3, "Attachments": 4, "Innervation": 5}
-    cards = []
+    rank = {"Identify": 0, "Locate": 1, "Identify (X-ray)": 2, "Identify (Cadaver)": 1.5, "Action": 3, "Attachments": 4, "Innervation": 5}
+    import random
+    rows = []
     for cid in col.find_cards('"note:%s" is:new' % MODEL_NAME):
         c = col.get_card(cid)
         r = rank.get(names.get(c.ord, ""), 9)
-        cards.append(((0 if r <= 1 else 1 if r == 2 else 2), c.nid, r, cid))
+        rows.append(((0 if r <= 1.5 else 1 if r == 2 else 2), c.nid, r, cid))   # cadaver photos are mixed in with ID / Click
+    # a small scramble so the order doesn't give answers away: structures drift a few places
+    # (seeded per card: stable across re-runs), and a structure's Click card lands 3–10 cards
+    # after its ID card instead of right behind it
+    idx = {}
+    for g, nid, _r, _c in sorted(rows):
+        idx.setdefault((g, nid), len([k for k in idx if k[0] == g]))
+    base = {(g, nid): idx[(g, nid)] + random.Random(nid).uniform(-3, 3) for (g, nid) in idx}   # the structure's drift
+    cards = []
+    for g, nid, r, cid in rows:
+        key = base[(g, nid)] + (random.Random(cid).uniform(3, 10) if r == 1 else random.Random(cid).uniform(6, 18) if r == 1.5 else 0)   # Click: 3–10 after its ID; cadaver photo: 6–18 after
+        cards.append((g, key, nid, r, cid))
     cards.sort()
+    cards = [(c[0], c[2], c[3], c[4]) for c in cards]
+    # the cards you'll actually be shown (not suspended / buried): cadaver photos spread evenly among
+    # the ID / Click cards (else photos of structures whose ID cards are done or switched off bunch up)
+    live = {cid for cid in col.find_cards('"note:%s" is:new -is:suspended -is:buried' % MODEL_NAME)}
+    act = [x for x in cards if x[3] in live and x[0] == 0]
+    cad = [x for x in act if x[2] == 1.5]; idc = [x for x in act if x[2] != 1.5]
+    if cad and idc:
+        # far apart from the same structure's ID card (keeps the spacing effect): the photos run about half
+        # the queue out of step with the ID cards (both lists follow the same structure order)
+        cad = cad[len(cad) // 2:] + cad[:len(cad) // 2]
+        mixed, k = [], len(idc) / (len(cad) + 1)
+        ci = 0
+        for i, x in enumerate(idc):
+            mixed.append(x)
+            while ci < len(cad) and (ci + 1) * k <= i + 1:
+                mixed.append(cad[ci]); ci += 1
+        mixed += cad[ci:]
+        # then fill the photo slots so no photo is within G cards of its own structure's ID / Click card
+        G = max(20, len(mixed) // 3)
+        idpos = {}
+        for i, x in enumerate(mixed):
+            if x[2] != 1.5:
+                idpos.setdefault(x[1], []).append(i)
+        pool = [x for x in mixed if x[2] == 1.5]
+        for i, x in enumerate(mixed):
+            if x[2] != 1.5:
+                continue
+            far = lambda y: all(abs(i - j) >= G for j in idpos.get(y[1], ()))
+            pick = next((y for y in pool if far(y)), None)
+            if pick is None:   # none fits: the one whose ID card is farthest away
+                pick = max(pool, key=lambda y: min([abs(i - j) for j in idpos.get(y[1], ())] or [10 ** 9]))
+            pool.remove(pick); mixed[i] = pick
+        pos0 = {x[3] for x in act}
+        rest = [x for x in cards if x[3] not in pos0]
+        cards = mixed + rest
     # write the positions directly: Anki's reposition keeps the cards' existing relative order
     upd = []
     for pos, (_g, _n, _r, cid) in enumerate(cards):
@@ -1963,6 +2106,36 @@ def _apply_types_one(refresh=False):
     return len(sus), len(uns)
 
 
+CAD_DECK = "Janki 3D · Cadaver"
+
+
+def build_cadaver_deck(tell=False):
+    """A filtered deck of only the cadaver-photo cards (syncs, so it's studiable on the phone). Order due:
+    new photos keep Janki's mixed order. Rebuild / empty it like any filtered deck."""
+    from aqt.utils import tooltip
+    col = mw.col
+    if col is None:
+        return
+    top = DECK_ROOT.split("::", 1)[0]
+    q = '"deck:%s" "card:Identify (Cadaver)" -is:suspended -is:buried' % top
+    old = col.decks.by_name(CAD_DECK)
+    did = old["id"] if old and old.get("dyn") else col.decks.new_filtered(CAD_DECK)
+    d = col.decks.get(did)
+    d["terms"] = [[q, 9999, 6]]
+    d["resched"] = True
+    col.decks.save(d)
+    col.sched.rebuild_filtered_deck(did)
+    n = len(col.decks.cids(did))
+    log("anatomy3d: cadaver deck built, %d cards" % n)
+    try:
+        open(os.path.expanduser("~/.janki_cad_deck_count"), "w").write(str(n))
+    except OSError:
+        pass
+    mw.deckBrowser.refresh() if mw.state == "deckBrowser" else None
+    if tell:
+        tooltip("%s: %d cards. Sync to study it on your phone." % (CAD_DECK, n))
+
+
 def _study_selected():
     from aqt.utils import tooltip
     name = mw.col.decks.name(mw.col.decks.current()["id"])
@@ -1978,7 +2151,7 @@ def _study_selected():
     else:
         did = col.decks.new_filtered(STUDY_DECK)
     d = col.decks.get(did)
-    d["terms"] = [[q, 99999, 0]]
+    d["terms"] = [[q, 99999, 6]]   # 6 = order due: new cards follow order_new (cadaver photos mixed in); 0 (oldest seen) ignored it
     d["resched"] = True
     col.decks.save(d)
     col.sched.rebuild_filtered_deck(did)
@@ -2043,9 +2216,29 @@ TDAVNH = {"Tibialis posterior", "Flexor digitorum longus", "Flexor hallucis long
 TDAVNH_TXT = ("Behind the medial malleolus, front to back: Tibialis posterior, flexor Digitorum longus, posterior tibial Artery (and Veins), tibial Nerve, flexor Hallucis longus — “Tom, Dick And Very Nervous Harry”.")
 
 
+class _NotesLost(Exception):
+    pass
+
+
+def _guard_backup():
+    """A fresh collection backup before setup changes anything (2026-11-23: a setup run lost every 3D note)."""
+    try:
+        mw.col.create_backup(backup_folder=mw.pm.backupFolder(), force=True, wait_for_completion=True)
+        return True
+    except Exception as exc:
+        log("anatomy3d: pre-setup backup failed: %s" % exc)
+        return False
+
+
 def setup():
     if mw.col is None:
         return
+    # safety: back up first, and stop if the note-type update loses any existing note
+    if not _guard_backup():
+        from aqt.utils import showWarning
+        showWarning("Janki 3D setup stopped: it couldn't make a backup of your collection first, so it changed nothing.")
+        return
+    _before = set(mw.col.find_notes('"note:%s"' % MODEL_NAME))
     try:
         _copy_media()
         m = _ensure_model()
@@ -2060,6 +2253,11 @@ def setup():
         except Exception as _e:
             log("anatomy3d: mobile theming: %s" % _e)
         mid = m["id"]
+        _lost = _before - set(mw.col.find_notes('"note:%s"' % MODEL_NAME))
+        if _lost:
+            raise _NotesLost("%d of your %d existing 3D notes disappeared while the note type was updated — setup stopped "
+                             "before adding anything. Restore from the backup it just made (File → Switch Profile → Open Backup) "
+                             "or download from AnkiWeb, and don't sync this collection first." % (len(_lost), len(_before)))
         existing = {}
         # one note per structure: keep the oldest (it carries the review history), drop copies
         _seen, _dups = {}, []
@@ -2216,6 +2414,10 @@ def setup():
             apply_types()
         except Exception as _e:
             log("anatomy3d apply types: %s" % _e)
+        try:
+            _ensure_preset()
+        except Exception as _e:
+            log("anatomy3d preset: %s" % _e)
         try:
             order_new()
         except Exception as _e:
@@ -2456,6 +2658,50 @@ def _choose_dialog(rec, why):
         v.addWidget(opts[key])
     card("normal", "Normal", "Full-detail models, sharp on high-resolution screens.")
     card("lite", "Lite", "Simplified models drawn at a lower resolution, for older or slower computers and phones.")
+    # CT images: simulated only, or also the real Visible Human CT + cryosections
+    ct_head = QLabel("CT images")
+    ct_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent;margin-top:6px")
+    v.addWidget(ct_head)
+    ct_choice = {"v": _real_level()}
+    ct_opts = {}
+
+    class _CtOpt(_Opt):
+        def mouseReleaseEvent(self, e):
+            ct_choice["v"] = self.key
+            for k, w in ct_opts.items():
+                w.setProperty("sel", k == self.key)
+                w.style().unpolish(w); w.style().polish(w); w.update()
+    for key, head, body in [o for o in (
+            ("off", "Simulated", "CT drawn from the 3D model. 0 MB."),
+            ("low", "Real — Male", "Visible Human male: real CT (3–5 mm slices) and cryosections in every plane, "
+             "with a 3D cut-away preview. No MRI. %.0f MB." % _real_size_mb("low")),
+            ("high", "Real — Female", "Visible Human female: real CT (1 mm slices, sharper), MRI (T1 / T2 / PD) "
+             "and cryosections in every plane, with a finer 3D preview when enlarged. %.0f MB." % _real_size_mb("high"))) if o[0] == "off" or _real_available(o[0])]:
+        w = _CtOpt(key, head, body); w.setProperty("rec", False); w.setProperty("sel", key == ct_choice["v"])
+        ct_opts[key] = w; v.addWidget(w)
+    if len(ct_opts) == 1:
+        ct_note = QLabel("Real CT and cryosection images (NLM Visible Human) aren't included with Janki.")
+        ct_note.setWordWrap(True)
+        ct_note.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
+        v.addWidget(ct_note)
+    # Cadaver photos: the user's own BlueLink Atlas deck, matched onto the 3D cards on this Mac
+    bl_choice = {"v": False}
+    if sys.platform == "darwin":
+        bl_head = QLabel("Cadaver photos")
+        bl_head.setStyleSheet("font-size:14px;font-weight:600;background:transparent;margin-top:6px")
+        v.addWidget(bl_head)
+
+        class _BlOpt(_Opt):
+            def mouseReleaseEvent(self, e):
+                bl_choice["v"] = not bl_choice["v"]
+                self.setProperty("sel", bl_choice["v"])
+                self.style().unpolish(self); self.style().polish(self); self.update()
+        bl = _BlOpt("bluelink", "Add my BlueLink photos",
+                    "Optional. Have your BlueLink Atlas deck (.apkg) downloaded; after setup you'll pick it. "
+                    "Each labelled photo is read on this Mac and matched to its 3D card (Imaging → Cadaver), "
+                    "about a minute or two. Nothing is uploaded; photos sync only through your own AnkiWeb.")
+        bl.setProperty("rec", False)
+        v.addWidget(bl)
     info = QLabel(why)
     info.setWordWrap(True)
     info.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
@@ -2480,10 +2726,19 @@ def _choose_dialog(rec, why):
     dlg.setMinimumWidth(440)
     if not dlg.exec():
         return
+    try:
+        mw.col.set_config("jka3d_real", ct_choice["v"])
+    except Exception as exc:
+        log("anatomy3d: real CT choice: %s" % exc)
     if choice["v"] == "normal":
         setup()
     elif choice["v"] == "lite":
         setup_lite()
+    if bl_choice["v"]:
+        def _bl():
+            from . import bluelink
+            bluelink.import_bluelink()
+        QTimer.singleShot(400, _bl)
 
 
 # ---- controller: while a 3D anatomy card is up, the d-pad turns the model (held = keeps
@@ -2555,6 +2810,9 @@ def install():
     act = QAction("Janki: Set up 3D anatomy cards", mw)
     act.triggered.connect(choose_setup)
     mw.form.menuTools.addAction(act)
+    act3 = QAction("Janki: Build cadaver-photo study deck", mw)
+    act3.triggered.connect(lambda: build_cadaver_deck(True))
+    mw.form.menuTools.addAction(act3)
     try:
         _hooks()
     except Exception as e:
@@ -2570,6 +2828,9 @@ def install():
                 os.remove(flag)
             except OSError:
                 what = ""
+            if what == "cadaver":
+                build_cadaver_deck()
+                return
             if what in ("", "both"):
                 setup()
             if what in ("lite", "both"):

@@ -24,12 +24,12 @@
 .jka-label.minor{font-weight:500;font-size:12px;color:rgba(255,255,255,.62);text-shadow:0 1px 2px #000}
 .jka-lines line.minor{stroke:rgba(255,255,255,.3);stroke-width:1}
 .jka-views{position:absolute;top:6px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;z-index:3;opacity:0;transition:opacity .2s;pointer-events:none}
-.jka-wrap:hover .jka-views{opacity:1;pointer-events:auto}
+.jka-wrap:hover .jka-views,.jka-wrap.jka-near .jka-views{opacity:1;pointer-events:auto}
 .jka-views{opacity:1 !important}
 .jka-views .jka-gizmo{opacity:0;transition:opacity .2s}
-.jka-wrap:hover .jka-views .jka-gizmo{opacity:1}
+.jka-wrap:hover .jka-views .jka-gizmo,.jka-wrap.jka-near .jka-views .jka-gizmo{opacity:1}
 .jka-views .jka-sect{opacity:0;transition:opacity .2s}
-.jka-wrap:hover .jka-views .jka-sect{opacity:1}
+.jka-wrap:hover .jka-views .jka-sect,.jka-wrap.jka-near .jka-views .jka-sect{opacity:1}
 .jka-views button.jka-v{font:500 11px/1.2 -apple-system,system-ui !important;min-height:0 !important;height:auto !important;margin:0 !important;padding:3px 6px !important;border:none !important;background:none !important;color:rgba(255,255,255,.45);cursor:pointer;transition:color .15s}
 .jka-views button.jka-v:hover{color:#8fe1ff}
 @media (hover:none){.jka-views{opacity:.8;pointer-events:auto}}
@@ -48,10 +48,10 @@
 .jka-secsvg .jka-sn{fill:rgba(255,255,255,.6)}
 .jka-secsvg .jka-sp{fill:rgba(53,200,255,.28);stroke:#5fd3ff;stroke-width:1.2;stroke-linejoin:round}
 .jka-views .jka-secsvg{opacity:.6;transition:opacity .2s}
-.jka-wrap:hover .jka-views .jka-secsvg{opacity:1}
+.jka-wrap:hover .jka-views .jka-secsvg,.jka-wrap.jka-near .jka-views .jka-secsvg{opacity:1}
 .jka-gizmo .jka-gsec{fill:rgba(53,200,255,.45);stroke:#6fdcff;stroke-width:1.2;stroke-linejoin:round;pointer-events:none}
 .jka-views button.jka-gsw{outline:none !important;box-shadow:none !important;-webkit-appearance:none;appearance:none;position:absolute;top:6px;left:6px;z-index:4;display:flex;align-items:center;justify-content:center;width:22px !important;height:18px !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:none !important;border-radius:6px;background:none !important;color:#bfeeff;cursor:pointer;opacity:0;transition:opacity .2s,color .15s,background .15s}
-.jka-wrap:hover .jka-views button.jka-gsw{opacity:1}
+.jka-wrap:hover .jka-views button.jka-gsw,.jka-wrap.jka-near .jka-views button.jka-gsw{opacity:1}
 .jka-views button.jka-gsw:hover,.jka-views button.jka-gsw:focus,.jka-views button.jka-gsw:focus-visible{color:#fff;background:none !important;outline:none !important;box-shadow:none !important}
 .jka-views button.jka-gsw svg{width:15px;height:10px;transform:rotate(-45deg);filter:drop-shadow(0 1px 1px rgba(0,0,0,.8))}
 .jka-lines polyline{fill:none;stroke:rgba(255,255,255,.6);stroke-width:1;stroke-linejoin:round}
@@ -70,7 +70,7 @@
 .jka-ctp-coronal{right:0;top:0;width:calc(42% - 2px);height:calc(50% - 1px)}
 .jka-ctp-sagittal{right:0;bottom:0;width:calc(42% - 2px);height:calc(50% - 1px)}
 .jka-ctp-t{position:absolute;left:8px;top:6px;font:600 10px/1 -apple-system,system-ui !important;letter-spacing:.06em;text-transform:uppercase;pointer-events:none}
-.jka-ct-h{position:absolute;left:calc(58% - 8px);transform:translateX(-100%);bottom:8px;z-index:1;font:600 10px/1.2 -apple-system,system-ui !important;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.75)}
+.jka-ct-h{position:absolute;left:calc(58% - 8px);transform:translateX(-100%);bottom:96px;z-index:1;font:600 10px/1.2 -apple-system,system-ui !important;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.75)}
 .jka-ct-h span{font-weight:400;text-transform:none;letter-spacing:0;color:rgba(255,255,255,.45)}
 .jka-ct-r{position:absolute;right:10px;top:50%;width:200px;transform:translateY(-50%) rotate(-90deg);transform-origin:center;margin-right:-86px;z-index:1}
 .jka-chips button.on[data-l=ct]::before{background:#5fc8ff !important;box-shadow:none}
@@ -87,18 +87,18 @@
 .jka-ctp button.jka-ctp-f{position:absolute;right:6px;top:4px;z-index:2;width:22px !important;height:20px !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:none !important;background:none !important;outline:none !important;font:400 15px/1 -apple-system,system-ui !important;color:rgba(255,255,255,.45);cursor:pointer}
 .jka-ctp button.jka-ctp-f:hover{color:#fff}
 html body #qa .jka-ctp-t{left:auto;right:32px;top:7px;font:600 10px/1 -apple-system,system-ui,sans-serif !important;letter-spacing:.06em}
-.jka-ctsel{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;display:flex;gap:2px;padding:2px;border-radius:8px;background:rgba(0,0,0,.55) !important}
+.jka-ctsel{position:absolute;left:50%;bottom:62px;transform:translateX(-50%);z-index:3;display:flex;gap:2px;padding:2px;border-radius:8px;background:rgba(0,0,0,.55) !important}
 .jka-ctsel button.jka-ctsb{font:600 10px/1 -apple-system,system-ui,sans-serif !important;min-height:0 !important;height:auto !important;margin:0 !important;padding:4px 8px !important;border:none !important;border-radius:6px;background:none !important;color:rgba(255,255,255,.5);cursor:pointer}
 .jka-ctsel button.jka-ctsb:hover{color:#fff}
 .jka-ctsel button.jka-ctsb.on{color:#fff;background:rgba(95,200,255,.3) !important}
 .jka-refl{position:absolute;right:10px;top:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:3px 4px 3px 9px;border-radius:999px;background:rgba(0,0,0,.5) !important;font:500 11px/1.2 -apple-system,system-ui,sans-serif !important;color:rgba(255,255,255,.75)}
 .jka-refl button.jka-reflb{font:600 10px/1 -apple-system,system-ui,sans-serif !important;min-height:0 !important;height:auto !important;margin:0 !important;padding:4px 8px !important;border:none !important;border-radius:999px;background:rgba(95,200,255,.3) !important;color:#fff;cursor:pointer}
 .jka-views .jka-chips{align-self:center;opacity:0;pointer-events:none;transition:opacity .2s}
-.jka-wrap:hover .jka-views .jka-chips{opacity:1;pointer-events:auto}
+.jka-wrap:hover .jka-views .jka-chips,.jka-wrap.jka-near .jka-views .jka-chips{opacity:1;pointer-events:auto}
 .jka-ctmode .jka-views .jka-chips{align-self:flex-start}
 @media (hover:none){.jka-views .jka-chips{opacity:.85;pointer-events:auto}}
 .jka-views button.jka-gpl{outline:none !important;box-shadow:none !important;position:absolute;top:6px;left:84px;z-index:4;display:flex;align-items:center;justify-content:center;width:22px !important;height:18px !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:none !important;background:none !important;color:#bfeeff;cursor:pointer;opacity:0;transition:opacity .2s,color .15s}
-.jka-wrap:hover .jka-views button.jka-gpl{opacity:1}
+.jka-wrap:hover .jka-views button.jka-gpl,.jka-wrap.jka-near .jka-views button.jka-gpl{opacity:1}
 .jka-views button.jka-gpl:hover{color:#fff}
 .jka-views button.jka-gpl svg{filter:drop-shadow(0 1px 1px rgba(0,0,0,.8))}
 .jka-ctmode .jka-gpl{display:none !important}
@@ -141,7 +141,7 @@ html body #qa .jka-ctmenu button.jka-ctmi{font:500 12px/1.2 -apple-system,system
 .jka-views button.jka-gpl svg{width:14px !important;height:14px !important}
 /* layer list: bottom-left corner of the view (hover on desktop, always on touch) */
 .jka-wrap > .jka-chips{position:absolute;left:12px;bottom:56px;z-index:4;margin:0;opacity:0;pointer-events:none;transition:opacity .2s}
-.jka-wrap:hover > .jka-chips{opacity:1;pointer-events:auto}
+.jka-wrap:hover > .jka-chips,.jka-wrap.jka-near > .jka-chips{opacity:1;pointer-events:auto}
 .jka-wrap.jka-radmode > .jka-chips,.jka-wrap.jka-ctmode > .jka-chips{bottom:62px}
 .jka-wrap .jka-mini{bottom:150px !important}
 @media (hover:none){.jka-wrap > .jka-chips{opacity:.9;pointer-events:auto}}
@@ -292,7 +292,7 @@ html body #qa .jka-c-attach tr + tr th.jka-th{margin-top:22px !important}
    lost): always shown, a little dimmer until the pointer is over the model */
 .jka-views .jka-gizmo, .jka-views .jka-sect, .jka-views button.jka-gsw, .jka-views button.jka-gpl{opacity:.75 !important;pointer-events:auto}
 .jka-views{pointer-events:auto}
-.jka-wrap:hover .jka-views .jka-gizmo, .jka-wrap:hover .jka-views .jka-sect, .jka-wrap:hover .jka-views button.jka-gsw, .jka-wrap:hover .jka-views button.jka-gpl{opacity:1 !important}
+.jka-wrap:hover .jka-views .jka-gizmo, .jka-wrap:hover .jka-views .jka-sect, .jka-wrap:hover .jka-views button.jka-gsw, .jka-wrap:hover .jka-views button.jka-gpl,.jka-wrap.jka-near .jka-views .jka-gizmo, .jka-wrap.jka-near .jka-views .jka-sect, .jka-wrap.jka-near .jka-views button.jka-gsw, .jka-wrap.jka-near .jka-views button.jka-gpl{opacity:1 !important}
 /* phones only: the answer matches the question's size and is centred */
 @media (hover:none), (max-width:720px){
   html body #qa .jka-right, html body #qa .jka-right .jka-head, html body #qa .jka-right .jka-chart, html body #qa .jka-right .jka-extra{text-align:center !important}
@@ -320,14 +320,14 @@ html body #qa .jka-c-attach tr + tr th.jka-th{margin-top:22px !important}
 #jka[data-side=back] .jka-wrap > .jka-views{display:none !important}
 /* desktop: the layer list stays invisible until the pointer is over the list itself */
 @media (hover:hover){
-  .jka-wrap > .jka-chips, .jka-wrap:hover > .jka-chips{opacity:0 !important;pointer-events:auto !important}
+  .jka-wrap > .jka-chips, .jka-wrap:hover > .jka-chips, .jka-wrap.jka-near > .jka-chips{opacity:0 !important;pointer-events:auto !important}
   .jka-wrap > .jka-chips:hover{opacity:1 !important}
 }
 /* view widget: shown on both sides again, but only while the pointer is over the widget itself */
 #jka[data-side=back] .jka-wrap > .jka-views{display:flex !important}
 @media (hover:hover){
   .jka-views .jka-gizmo, .jka-views .jka-sect, .jka-views button.jka-gsw, .jka-views button.jka-gpl,
-  .jka-wrap:hover .jka-views .jka-gizmo, .jka-wrap:hover .jka-views .jka-sect, .jka-wrap:hover .jka-views button.jka-gsw, .jka-wrap:hover .jka-views button.jka-gpl{opacity:0 !important}
+  .jka-wrap:hover .jka-views .jka-gizmo, .jka-wrap:hover .jka-views .jka-sect, .jka-wrap:hover .jka-views button.jka-gsw, .jka-wrap:hover .jka-views button.jka-gpl,  .jka-wrap.jka-near .jka-views .jka-gizmo, .jka-wrap.jka-near .jka-views .jka-sect, .jka-wrap.jka-near .jka-views button.jka-gsw, .jka-wrap.jka-near .jka-views button.jka-gpl{opacity:0 !important}
   .jka-views:hover .jka-gizmo, .jka-views:hover .jka-sect, .jka-views:hover button.jka-gsw, .jka-views:hover button.jka-gpl{opacity:1 !important}
 }
 /* "Reflected: … Restore" chip: bottom-left */
@@ -346,9 +346,9 @@ html body #qa .jka-c-attach tr + tr th.jka-th{margin-top:22px !important}
 /* (the "show" rule must outrank the "hide while over the model" one: hovering the widget is also hovering the model) */
 @media (hover:hover){
   .jka-wrap:hover .jka-views:hover .jka-gizmo, .jka-wrap:hover .jka-views:hover .jka-sect,
-  .jka-wrap:hover .jka-views:hover button.jka-gsw, .jka-wrap:hover .jka-views:hover button.jka-gpl{opacity:1 !important}
+  .jka-wrap:hover .jka-views:hover button.jka-gsw, .jka-wrap:hover .jka-views:hover button.jka-gpl,  .jka-wrap.jka-near .jka-views:hover button.jka-gsw, .jka-wrap.jka-near .jka-views:hover button.jka-gpl{opacity:1 !important}
   #jka[data-side=back] .jka-wrap .jka-zoom:hover{opacity:1 !important}
-  .jka-wrap:hover > .jka-chips:hover{opacity:1 !important}
+  .jka-wrap:hover > .jka-chips:hover,  .jka-wrap.jka-near > .jka-chips:hover{opacity:1 !important}
 }
 /* desktop: one column on the left, centred vertically in the view */
 @media (hover:hover) and (min-width:721px){
@@ -359,7 +359,7 @@ html body #qa .jka-c-attach tr + tr th.jka-th{margin-top:22px !important}
 .jka-views .jka-zoom.jka-zoom-w{position:absolute !important;top:94px !important;left:4px !important;right:auto !important;bottom:auto !important;width:104px;display:flex;justify-content:space-between;gap:0;z-index:4}
 @media (hover:hover){
   .jka-views .jka-zoom.jka-zoom-w, #jka[data-side=back] .jka-views .jka-zoom.jka-zoom-w{opacity:0 !important;transition:opacity .2s}
-  .jka-wrap:hover .jka-views:hover .jka-zoom.jka-zoom-w{opacity:1 !important}
+  .jka-wrap:hover .jka-views:hover .jka-zoom.jka-zoom-w,  .jka-wrap.jka-near .jka-views:hover .jka-zoom.jka-zoom-w{opacity:1 !important}
 }
 .jka-views .jka-zoom.jka-zoom-w{top:88px !important}
 /* phones: no "Reflected: … Restore" chip (it covered other things) */
@@ -367,7 +367,7 @@ html body #qa .jka-c-attach tr + tr th.jka-th{margin-top:22px !important}
 /* answer side: +/- inside the orbit widget show with the widget, like on the question side
    (an older "#jka[data-side=back] .jka-zoom" hide rule outranked the widget-hover rule) */
 @media (hover:hover){
-  #jka[data-side=back] .jka-wrap:hover .jka-views:hover .jka-zoom.jka-zoom-w{opacity:1 !important}
+  #jka[data-side=back] .jka-wrap:hover .jka-views:hover .jka-zoom.jka-zoom-w,  #jka[data-side=back] .jka-wrap.jka-near .jka-views:hover .jka-zoom.jka-zoom-w{opacity:1 !important}
 }
 /* flush with the window's left edge: layer list, orbit widget, phones' play button */
 .jka-wrap > .jka-chips{left:2px !important}
@@ -392,3 +392,178 @@ html body #qa .jka-c-attach tr + tr th.jka-th{margin-top:22px !important}
 
 /* X-ray ID card: a small "X-ray" chip after the question */
 .jka-xrtag{display:inline-block;font-size:.62em;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;margin-left:6px;border-radius:999px;background:rgba(120,200,255,.16);color:#9fdcff;vertical-align:middle;}
+.jka-rct{position:absolute;inset:0;z-index:2;background:#000 !important;touch-action:none;cursor:ns-resize}
+.jka-rct canvas{width:100% !important;height:100% !important;display:block}
+.jka-rct img.jka-rct-img{position:absolute;inset:8px 132px 8px 132px;width:calc(100% - 264px);height:calc(100% - 16px);object-fit:contain}
+.jka-ctsel.jka-isel{z-index:6}
+html body #qa .jka-ctsel button.jka-ctsb,html body .jka-ctsel button.jka-ctsb{font:600 11px/1 -apple-system,system-ui,sans-serif !important;letter-spacing:0 !important;white-space:nowrap;padding:5px 9px !important}
+.jka-ctsel.jka-isel{max-width:calc(100% - 180px);flex-wrap:nowrap}
+.jka-rct-foot{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;text-align:center;pointer-events:none;padding:0 16px}
+.jka-rct-foot[style*="display: none"]{display:none !important}
+html body #qa .jka-rct-foot > div{margin:0 !important;padding:0 !important}
+html body #qa .jka-rct-foot .jka-rct-cap,html body .jka-rct-foot .jka-rct-cap{font:500 11px/1.25 -apple-system,system-ui,sans-serif !important;color:rgba(255,255,255,.7)}
+html body #qa .jka-rct-foot .jka-rct-note,html body .jka-rct-foot .jka-rct-note{font:400 9px/1.25 -apple-system,system-ui,sans-serif !important;color:rgba(255,255,255,.42)}
+html body #qa .jka-wrap > button.jka-ctoff,html body .jka-wrap > button.jka-ctoff{font:600 11px/1 -apple-system,system-ui,sans-serif !important;letter-spacing:0 !important}
+html body #qa .jka-ct > button.jka-ctoff,html body .jka-ct > button.jka-ctoff{font:600 11px/1 -apple-system,system-ui,sans-serif !important;letter-spacing:0 !important}
+html body #qa .jka-rct{background:#000 !important}
+/* imaging: the view buttons are a column down the left edge; the scan gets the rest */
+.jka-ctsel.jka-isel{left:12px !important;right:auto !important;top:50% !important;bottom:auto !important;transform:translateY(-50%) !important;flex-direction:column !important;align-items:stretch;gap:3px;padding:4px;max-width:none !important;width:112px}
+html body #qa .jka-ctsel.jka-isel button.jka-ctsb,html body .jka-ctsel.jka-isel button.jka-ctsb{text-align:left;padding:7px 10px !important;border-radius:6px}
+html body #qa .jka-ct > button.jka-ctoff,html body .jka-ct > button.jka-ctoff{left:16px !important;bottom:14px !important}
+.jka-ct .jka-ctp-axial{left:132px !important;width:calc(58% - 132px) !important}
+.jka-ct.jka-ct-solo .jka-ctp.jka-on{left:132px !important;width:calc(100% - 132px) !important}
+.jka-ct-h{bottom:12px !important}
+html body #qa .jka-rct-foot,.jka-rct-foot{gap:4px !important}
+html body #qa .jka-rct-foot .jka-rct-cap{font-size:12px !important;letter-spacing:.01em !important}
+html body #qa .jka-rct-foot .jka-rct-note{font-size:10px !important;letter-spacing:.01em !important;max-width:900px}
+/* imaging screen styled like the plain 3D view: black throughout, plain-text buttons, no boxes */
+html body #qa .jka-ct,.jka-ct{background:#000 !important}
+html body #qa .jka-ctp,.jka-ctp{background:#000 !important}
+html body #qa .jka-ctsel.jka-isel,.jka-ctsel.jka-isel{background:none !important;box-shadow:none !important;padding:0 !important}
+html body #qa .jka-ctsel.jka-isel button.jka-ctsb,html body .jka-ctsel.jka-isel button.jka-ctsb{background:none !important;border:none !important;box-shadow:none !important;outline:none !important;color:rgba(255,255,255,.45)}
+html body #qa .jka-ctsel.jka-isel button.jka-ctsb:hover{color:#8fe1ff}
+html body #qa .jka-ctsel.jka-isel button.jka-ctsb.on,html body .jka-ctsel.jka-isel button.jka-ctsb.on{background:none !important;color:#fff}
+html body #qa .jka-ct > button.jka-ctoff,html body .jka-ct > button.jka-ctoff{background:none !important;border:none !important;box-shadow:none !important;color:rgba(255,255,255,.45);padding:7px 10px !important}
+html body #qa .jka-ct > button.jka-ctoff:hover{color:#8fe1ff}
+.jka-ctsel.jka-isel.jka-isel-flow{position:static !important;transform:none !important;top:auto !important;left:auto !important;margin:10px 0 0 0 !important;width:auto;grid-column:1 / -1;display:flex}
+html body #qa .jka-ctsel.jka-isel.jka-isel-flow button.jka-ctsb{padding:2px 5px 2px 12px !important;font:500 10px/1.1 -apple-system,system-ui,sans-serif !important}
+.jka-wrap.jka-radmode > .jka-chips{display:none !important}
+html body #qa .jka-ctsel.jka-isel button.jka-axis[data-first]{margin-top:6px !important}
+html body #qa .jka-wrap > button.jka-iexit,html body .jka-wrap > button.jka-iexit{position:absolute;left:16px !important;bottom:14px !important;z-index:6;font:600 11px/1 -apple-system,system-ui,sans-serif !important;letter-spacing:0 !important;min-height:0 !important;height:auto !important;margin:0 !important;padding:7px 10px !important;background:none !important;border:none !important;box-shadow:none !important;color:rgba(255,255,255,.45);cursor:pointer}
+html body #qa .jka-wrap > button.jka-iexit:hover{color:#8fe1ff}
+.jka-ctsel.jka-isel{top:calc(50% - 72px) !important;transform:none !important}
+html body #qa .jka-ct > button.jka-ctoff:not(.jka-iexit),html body .jka-ct > button.jka-ctoff:not(.jka-iexit){display:none !important}
+.jka-ctsel.jka-axsel{left:auto !important;right:12px !important;top:calc(50% - 72px) !important;bottom:auto !important;transform:none !important;flex-direction:column !important;align-items:stretch;gap:3px;padding:0 !important;width:112px;z-index:6;background:none !important;box-shadow:none !important}
+html body #qa .jka-ctsel.jka-axsel button.jka-ctsb,html body .jka-ctsel.jka-axsel button.jka-ctsb{text-align:right;padding:7px 10px !important;background:none !important;border:none !important;box-shadow:none !important;color:rgba(255,255,255,.45);font:600 11px/1 -apple-system,system-ui,sans-serif !important}
+html body #qa .jka-ctsel.jka-axsel button.jka-ctsb.on{color:#fff}
+html body #qa .jka-ctsel.jka-axsel button.jka-ctsb:hover{color:#8fe1ff}
+/* simulated CT navigates like the real one: one plane, chosen on the right; no pane-corner controls */
+.jka-ct .jka-ctp-t,.jka-ct .jka-ctp-plus,.jka-ct .jka-ctp-f,html body #qa .jka-ct button.jka-ctp-t,html body #qa .jka-ct button.jka-ctp-plus{display:none !important}
+.jka-ct .jka-ct-h{display:none !important}
+.jka-ct.jka-ct-solo .jka-ctp.jka-on{left:132px !important;right:132px !important;width:calc(100% - 264px) !important}
+.jka-wrap.jka-ctmode .jka-mini,html body #qa .jka-wrap.jka-ctmode .jka-mini{left:auto !important;right:14px !important;bottom:14px !important;width:150px !important;height:190px !important;z-index:7;background:rgba(10,10,12,.9) !important;box-shadow:none !important}
+/* plane dropdown, top right */
+.jka-axsel{position:absolute;right:14px;top:12px;z-index:8;display:flex;flex-direction:column;align-items:flex-end}
+html body #qa .jka-axsel button.jka-axdd,html body .jka-axsel button.jka-axdd{font:600 11px/1 -apple-system,system-ui,sans-serif !important;letter-spacing:.04em !important;text-transform:uppercase;min-height:0 !important;height:auto !important;margin:0 !important;padding:6px 8px !important;border:none !important;border-radius:6px;background:rgba(0,0,0,.35) !important;color:#ffd36b;cursor:pointer}
+html body #qa .jka-axsel button.jka-axdd span{font-size:8px;opacity:.8}
+html body #qa .jka-axsel button.jka-axdd:hover{background:rgba(255,255,255,.12) !important}
+.jka-axmenu{margin-top:4px;display:flex;flex-direction:column;min-width:110px;padding:4px;border-radius:8px;background:rgba(20,22,28,.96) !important;box-shadow:0 6px 20px rgba(0,0,0,.5) !important}
+html body #qa .jka-axmenu button.jka-ctsb,html body .jka-axmenu button.jka-ctsb{text-align:left;font:500 12px/1.2 -apple-system,system-ui,sans-serif !important;min-height:0 !important;height:auto !important;margin:0 !important;padding:6px 8px !important;border:none !important;border-radius:5px;background:none !important;color:rgba(255,255,255,.75);cursor:pointer}
+html body #qa .jka-axmenu button.jka-ctsb:hover{background:rgba(255,255,255,.1) !important;color:#fff}
+html body #qa .jka-axmenu button.jka-ctsb.on{color:#ffd36b}
+html body #qa .jka-ct > button.jka-iexit,html body .jka-ct > button.jka-iexit{position:absolute;left:16px !important;bottom:14px !important;z-index:8;font:600 11px/1 -apple-system,system-ui,sans-serif !important;letter-spacing:0 !important;min-height:0 !important;height:auto !important;margin:0 !important;padding:7px 10px !important;background:none !important;border:none !important;box-shadow:none !important;color:rgba(255,255,255,.45);cursor:pointer}
+html body #qa .jka-ct > button.jka-iexit:hover{color:#8fe1ff}
+html body #qa .jka-axmenu button.jka-ctsb{opacity:.6}
+html body #qa .jka-axmenu button.jka-ctsb.on,html body #qa .jka-axmenu button.jka-ctsb:hover{opacity:1}
+.jka-axsel{flex-direction:row !important;align-items:flex-start;gap:8px}
+.jka-axsel > button.jka-axdd{order:2}.jka-axsel > .jka-axmenu{position:absolute;right:0;top:28px}
+.jka-seqsel{display:flex;gap:2px;order:1;padding:2px;border-radius:7px;background:rgba(0,0,0,.35) !important}
+html body #qa .jka-seqsel button.jka-seqb,html body .jka-seqsel button.jka-seqb{font:600 11px/1 -apple-system,system-ui,sans-serif !important;letter-spacing:.04em !important;min-height:0 !important;height:auto !important;margin:0 !important;padding:4px 7px !important;border:none !important;border-radius:5px;background:none !important;color:rgba(255,255,255,.5);cursor:pointer}
+html body #qa .jka-seqsel button.jka-seqb.on{color:#fff;background:rgba(255,255,255,.14) !important}
+html body #qa .jka-seqsel button.jka-seqb:hover{color:#fff}
+.jka-mini canvas.jka-volcv{position:absolute;inset:0;width:100% !important;height:100% !important;display:block}
+.jka-mini{position:absolute}
+.jka-mini canvas.jka-volcv{pointer-events:auto;touch-action:none;cursor:grab}
+.jka-mini canvas.jka-volcv:active{cursor:grabbing}
+.jka-wrap.jka-ctmode .jka-mini.jka-mini-big,html body #qa .jka-wrap.jka-ctmode .jka-mini.jka-mini-big{left:0 !important;right:0 !important;top:0 !important;bottom:0 !important;width:auto !important;height:auto !important;z-index:20 !important;border-radius:14px;background:#000 !important}
+html body #qa .jka-mini button.jka-volbig,html body .jka-mini button.jka-volbig{position:absolute;top:6px;right:6px;z-index:3;display:flex;align-items:center;justify-content:center;width:24px !important;height:22px !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:none !important;border-radius:6px;background:rgba(0,0,0,.45) !important;color:rgba(255,255,255,.75);cursor:pointer}
+html body #qa .jka-mini button.jka-volbig:hover{color:#fff;background:rgba(255,255,255,.14) !important}
+html body #qa .jka-mini.jka-mini-big button.jka-volbig,html body .jka-mini.jka-mini-big button.jka-volbig{top:52px !important;right:14px !important}
+/* the enlarge button shows only while the pointer is over the small render (always shown when enlarged, and on touch screens) */
+html body #qa .jka-mini button.jka-volbig,html body .jka-mini button.jka-volbig{opacity:0;transition:opacity .15s}
+html body #qa .jka-mini:hover button.jka-volbig,html body .jka-mini:hover button.jka-volbig,html body #qa .jka-mini.jka-mini-big button.jka-volbig,html body .jka-mini.jka-mini-big button.jka-volbig{opacity:1}
+@media (hover:none){html body #qa .jka-mini button.jka-volbig,html body .jka-mini button.jka-volbig{opacity:.8}}
+.jka-volzoom{display:none;position:absolute;right:14px;bottom:14px;z-index:4;flex-direction:column;gap:4px}
+.jka-mini.jka-mini-big .jka-volzoom{display:flex}
+html body #qa .jka-volzoom button,html body .jka-volzoom button{width:30px !important;height:30px !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:none !important;border-radius:8px;background:rgba(0,0,0,.5) !important;color:rgba(255,255,255,.8);font:500 18px/1 -apple-system,system-ui,sans-serif !important;cursor:pointer}
+html body #qa .jka-volzoom button:hover{color:#fff;background:rgba(255,255,255,.15) !important}
+html body #qa .jka-volzoom button,html body .jka-volzoom button{display:flex !important;align-items:center;justify-content:center;background:rgba(255,255,255,.1) !important;line-height:0 !important}
+html body #qa .jka-volzoom button svg{display:block}
+html body #qa .jka-volzoom button:hover{background:rgba(255,255,255,.2) !important}
+.jka-scanzoom{position:absolute;left:16px;bottom:52px;z-index:6;display:flex;flex-direction:column;gap:4px;opacity:0;transition:opacity .15s}
+.jka-scanzoom.jka-near{opacity:1}
+@media (hover:none){.jka-scanzoom{opacity:.8}}
+html body #qa .jka-scanzoom button,html body .jka-scanzoom button{display:flex !important;align-items:center;justify-content:center;width:30px !important;height:30px !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:none !important;border-radius:8px;background:rgba(255,255,255,.1) !important;color:rgba(255,255,255,.8);cursor:pointer;line-height:0 !important}
+html body #qa .jka-scanzoom button:hover{background:rgba(255,255,255,.2) !important;color:#fff}
+.jka-wrap.jka-ctmode .jka-refl,.jka-wrap.jka-radmode .jka-refl{display:none !important}
+.jka-rct canvas.jka-segov{position:absolute;inset:0;width:100% !important;height:100% !important;pointer-events:none;z-index:3}
+.jka-tip{bottom:calc(11% - 12px) !important}   /* raised 6 px (2026-11-21) */
+
+/* ---- phones (2026-11-23): model fills the screen; controls along the top / bottom edges ---- */
+@media (hover:none), (max-width:720px){
+  .jka-wrap{min-height:260px}
+  .jka-wrap > button.jka-mplay{left:12px !important;right:auto !important;bottom:39px !important}   /* level with AnkiMobile's gear */
+  .jka-split .jka-right{margin-top:18px !important}                                                     /* gap under the model */
+  html body #qa .jka-right, html body #qa .jka-right *:not(svg):not(path){font-family:"jkaLora","Lora",Georgia,"Times New Roman",serif !important}
+  /* imaging: view buttons a row along the top; exit / sequence / plane along the bottom; caption just above them */
+  .jka-ctsel.jka-isel{left:6px !important;right:6px !important;top:6px !important;bottom:auto !important;transform:none !important;flex-direction:row !important;flex-wrap:nowrap;width:auto !important;justify-content:flex-start;gap:2px;overflow-x:auto}
+  html body #qa .jka-ctsel.jka-isel button.jka-ctsb{padding:6px 8px !important;font-size:12px !important}
+  .jka-axsel{top:auto !important;bottom:8px !important;right:8px !important}
+  .jka-axsel > .jka-axmenu{top:auto !important;bottom:30px !important}
+  html body #qa .jka-ct > button.jka-iexit,html body .jka-ct > button.jka-iexit{left:6px !important;bottom:8px !important}
+  .jka-rct img.jka-rct-img{inset:40px 6px 96px 6px !important;width:calc(100% - 12px) !important;height:calc(100% - 136px) !important}
+  .jka-wrap.jka-ctmode .jka-mini,html body #qa .jka-wrap.jka-ctmode .jka-mini{width:84px !important;height:108px !important;right:8px !important;bottom:100px !important;top:auto !important}
+  .jka-scanzoom{left:8px !important;bottom:100px !important}
+  .jka-rct-foot{top:auto !important;height:auto !important;bottom:44px !important;padding:0 10px !important;gap:1px !important}
+  html body #qa .jka-rct-foot .jka-rct-cap{font-size:10.5px !important} html body #qa .jka-rct-foot .jka-rct-note{font-size:8.5px !important}
+}
+html body #qa div[hidden][id^=jka-],html body div[hidden][id^=jka-],div[hidden]{display:none !important}   /* the card's data fields: never shown (a phone showed the Structure on the question side) */
+body > button.jka-mplay{display:none}
+@media (hover:none), (max-width:720px){
+  html body > button.jka-mplay.jka-mplay-fixed{display:flex;position:fixed !important;left:12px !important;right:auto !important;bottom:38px !important;top:auto !important;z-index:60;width:44px !important;height:44px !important;min-height:0 !important;margin:0 !important;padding:0 !important;align-items:center;justify-content:center;border:none !important;border-radius:50%;background:rgba(255,255,255,.12) !important;color:#dff4ff;-webkit-appearance:none}
+}
+/* phones: Janki's mobile theme centres #qa vertically; 3D cards are top-aligned instead, so the prompt sits in
+   the same place on the question and the answer (the answer's model is shorter → it was centred lower) */
+html.mobile body #qa:has(#jka),html.iphone body #qa:has(#jka),html.ios body #qa:has(#jka),html.ipad body #qa:has(#jka),html.android body #qa:has(#jka){margin-top:0 !important;margin-bottom:auto !important}
+@media (hover:none), (max-width:720px){ html body > button.jka-mplay.jka-mplay-fixed{bottom:30px !important} }   /* nudged 8 px down (2026-11-23) */
+@media (hover:none), (max-width:720px){ html body > button.jka-mplay.jka-mplay-fixed{bottom:24px !important;left:0 !important} }   /* nudged 6 px down, 12 px left (2026-11-23) */
+@media (hover:none), (max-width:720px){ html body > button.jka-mplay.jka-mplay-fixed{bottom:28px !important;left:-8px !important} }   /* up 4 px, left 8 px (2026-11-23) */
+@media (hover:none), (max-width:720px){ html body > button.jka-mplay.jka-mplay-fixed{bottom:26px !important;left:-2px !important} }   /* right 6 px, down 2 px (2026-11-23) */
+@media (hover:none), (max-width:720px){ html body > button.jka-mplay.jka-mplay-fixed{left:0 !important} }   /* right 2 px (2026-11-23) */
+@media (hover:none), (max-width:720px){ .jka-axsel{left:50% !important;right:auto !important;transform:translateX(-50%) !important} .jka-axsel > .jka-axmenu{right:auto !important;left:50% !important;transform:translateX(-50%) !important} }   /* plane dropdown centred (2026-11-23) */
+/* phones: bottom of the imaging window, from the bottom up — controls on the gear's row, then caption + credit, then the scan */
+@media (hover:none), (max-width:720px){
+  .jka-axsel{bottom:40px !important}
+  html body #qa .jka-ct > button.jka-iexit,html body .jka-ct > button.jka-iexit,html body #qa .jka-wrap > button.jka-iexit{bottom:40px !important;left:6px !important}
+  .jka-rct-foot{bottom:80px !important}
+  .jka-rct img.jka-rct-img{inset:40px 6px 136px 6px !important;height:calc(100% - 176px) !important}
+  .jka-wrap.jka-ctmode .jka-mini,html body #qa .jka-wrap.jka-ctmode .jka-mini{bottom:140px !important}
+  .jka-scanzoom{bottom:140px !important}
+}
+/* phones (v89): all of it inside the imaging window, from its bottom up: controls row → caption + credit → scan */
+@media (hover:none), (max-width:720px){
+  .jka-ct > .jka-rct-foot{position:absolute !important;left:0 !important;right:0 !important;top:auto !important;bottom:42px !important;height:auto !important;z-index:5;padding:0 10px !important}
+  .jka-axsel{bottom:8px !important}
+  html body #qa .jka-ct > button.jka-iexit,html body .jka-ct > button.jka-iexit,html body #qa .jka-wrap > button.jka-iexit{bottom:8px !important;left:6px !important}
+  .jka-rct img.jka-rct-img{inset:40px 6px 110px 6px !important;height:calc(100% - 150px) !important}
+  .jka-wrap.jka-ctmode .jka-mini,html body #qa .jka-wrap.jka-ctmode .jka-mini{bottom:112px !important}
+  .jka-scanzoom{bottom:112px !important}
+}
+@media (hover:none), (max-width:720px){ .jka-ctsel.jka-isel{justify-content:center !important} }   /* phones: view switcher centred (2026-11-23) */
+/* zoom +/− buttons 1.5× (2026-11-23): scan and 3D-preview zoom */
+html body #qa .jka-scanzoom button,html body .jka-scanzoom button,html body #qa .jka-volzoom button,html body .jka-volzoom button{width:45px !important;height:45px !important;border-radius:11px}
+html body #qa .jka-scanzoom button svg,html body .jka-scanzoom button svg,html body #qa .jka-volzoom button svg,html body .jka-volzoom button svg{width:19px;height:19px}
+.jka-scanzoom,.jka-volzoom{gap:6px !important}
+/* zoom +/− buttons: 1.25× (38 px) — 1.5× was too large (2026-11-23) */
+html body #qa .jka-scanzoom button,html body .jka-scanzoom button,html body #qa .jka-volzoom button,html body .jka-volzoom button{width:38px !important;height:38px !important;border-radius:9px}
+html body #qa .jka-scanzoom button svg,html body .jka-scanzoom button svg,html body #qa .jka-volzoom button svg,html body .jka-volzoom button svg{width:16px;height:16px}
+@media (hover:none), (max-width:720px){ html body > button.jka-mplay.jka-mplay-fixed{bottom:24px !important} }   /* down 2 px (2026-11-23) */
+.jka-wrap.jka-cadmode .jka-ctsel.jka-isel,.jka-wrap.jka-cadmode .jka-axsel{display:none !important}   /* cadaver: photo only */
+/* cadaver (2026-11-23): photo counter top-left of the panel; no caption/credit strip; cadaver cards: no Exit imaging */
+.jka-cadtag{display:none}
+.jka-wrap.jka-cadmode .jka-cadtag{display:block;position:absolute;top:10px;left:12px;z-index:6;font:500 12px -apple-system,system-ui,sans-serif !important;color:rgba(255,255,255,.7) !important;pointer-events:none;text-shadow:0 1px 3px #000}
+.jka-wrap.jka-cadmode .jka-rct-foot{display:none !important}
+.jka-wrap.jka-cadcard button.jka-iexit,html body #qa .jka-wrap.jka-cadcard button.jka-iexit{display:none !important}
+@media (hover:none), (max-width:720px){ .jka-wrap.jka-cadmode .jka-cadtag{top:44px} }
+.jka-wrap.jka-cadcard canvas:not(.jka-ct canvas){visibility:hidden}   /* cadaver cards: never show the 3D model */
+html body .jka-wrap.jka-cadcard .jka-ctsel.jka-isel,html body .jka-wrap.jka-cadcard .jka-axsel,html body .jka-wrap.jka-cadmode .jka-ctsel.jka-isel,html body .jka-wrap.jka-cadmode .jka-axsel{display:none !important}   /* cadaver: no other imaging options */
+/* cadaver (2026-11-23): no caption strip → the photo panel runs to the bottom; cadaver cards have no prompt */
+html body .jka-wrap.jka-cadmode.jka-ctmode .jka-ct,html body #qa .jka-wrap.jka-cadmode.jka-ctmode .jka-ct{bottom:8px !important}
+/* light cadaver viewer (2026-11-23) */
+.jka-cadlite{position:relative;width:100%;height:70vh;background:#000 !important;border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.06) !important;touch-action:pan-y}
+.jka-cadlite canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.jka-cadtag2{position:absolute;top:10px;left:12px;z-index:2;font:500 12px -apple-system,system-ui,sans-serif !important;color:rgba(255,255,255,.7) !important;pointer-events:none;text-shadow:0 1px 3px #000}
+.jka-left:has(.jka-cadlite){animation:jka-shrink .5s cubic-bezier(.2,.8,.2,1) both !important;transform:none !important}   /* cadaver back: left edge fixed, the right edge glides in */
+.jka-cadall{position:absolute;top:6px;right:12px;z-index:3;padding:4px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.28);background:rgba(20,22,28,.72);color:rgba(255,255,255,.88) !important;font:500 12px -apple-system,system-ui,sans-serif !important;cursor:pointer;-webkit-appearance:none;appearance:none}
+.jka-cadall:hover{background:rgba(40,44,54,.85)}
+.jka-cadall.jka-on{background:#35c8ff;border-color:#35c8ff;color:#06202c !important}

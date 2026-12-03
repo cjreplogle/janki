@@ -163,6 +163,91 @@ function dir(spec, mirror) {
 const norm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 function names(s) { return String(s || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean); }
 
+// Anki in the background → stop drawing (heat). Tracked by blur / focus events, not the page's focus query:
+// iOS web views (AnkiMobile) report "no focus" while the card is on screen.
+let jkaBlurred = false;
+window.addEventListener('blur', () => { jkaBlurred = true; });
+window.addEventListener('focus', () => { jkaBlurred = false; });
+['pointerdown', 'touchstart', 'keydown'].forEach(e => window.addEventListener(e, () => { jkaBlurred = false; }, {capture: true, passive: true}));
+const jkaAwake = () => !document.hidden && !jkaBlurred;
+
+// "All terms": uncover every printed label on the cadaver photo (the asked one stays covered on the question side); remembered
+const cadAllGet = () => { if (window.__jkaCadAll != null) return window.__jkaCadAll; try { return window.__jkaCadAll = localStorage.getItem('jka-cadall') === '1'; } catch (x) { return false; } };
+function cadAllBtn(host, redraw) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'jka-cadall';
+  const sync = () => { const on = cadAllGet(); b.textContent = on ? 'Hide terms' : 'Show all terms'; b.classList.toggle('jka-on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); };
+  ['pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach(e => b.addEventListener(e, ev => ev.stopPropagation(), {passive: true}));
+  b.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); window.__jkaCadAll = !cadAllGet(); try { localStorage.setItem('jka-cadall', window.__jkaCadAll ? '1' : '0'); } catch (x) {} sync(); redraw(); });
+  sync(); host.appendChild(b); return b;
+}
+
+// ---- Cadaver (BlueLink) cards: a light photo viewer — the label masks drawn with the photo on one canvas ----
+function mountCad(root, cfg) {
+  const back = cfg.side === 'back', PH = () => !!(window.matchMedia && (matchMedia('(hover: none)').matches || matchMedia('(max-width: 720px)').matches));
+  const all = [...document.querySelectorAll('#jka-cad')], el = all[all.length - 1];
+  const C = el ? [...el.querySelectorAll('img')].map(im => ({src: im.getAttribute('src'), b: (im.getAttribute('data-b') || '').split(',').map(Number),
+    all: (im.getAttribute('data-all') || '').split(';').filter(Boolean).map(r => r.split(',').map(Number))})).filter(q => q.src && q.b.length === 4) : [];
+  root.classList.add('jka');
+  // Anki scrolls to the answer on flip: undo it (the panel stays put)
+  const unscroll = () => [document.scrollingElement, document.getElementById('jk-sc')].forEach(e => { if (e && e.scrollTop) e.scrollTop = 0; });
+  unscroll(); [0, 16, 50, 120, 250, 500].forEach(ms => setTimeout(unscroll, ms));
+  const wrap = document.createElement('div'); wrap.className = 'jka-cadlite';
+  { const HK = window.__jkaCadH; if (back && HK && HK.k === String(cfg.name || '') + '|' + String(cfg.meshes || '') && !PH()) wrap.style.height = Math.floor(HK.h) + 'px'; }   // the question's height from the first frame
+  root.appendChild(wrap);
+  const cv = document.createElement('canvas'); wrap.appendChild(cv);
+  const tag = document.createElement('div'); tag.className = 'jka-cadtag2'; wrap.appendChild(tag);
+  cadAllBtn(wrap, () => draw());
+  const key = String(cfg.name || '') + '|' + String(cfg.meshes || ''), KEEP = window.__jkaCadIdx;
+  let i = KEEP && KEEP.k === key ? KEEP.i : 0;   // the answer side shows the photo the question was on
+  const IC = window.__jkaCadImg || (window.__jkaCadImg = {});
+  const load = src => IC[src] || (IC[src] = Object.assign(new Image(), {decoding: 'async', src}));
+  let alive = true;
+  function fit() {
+    const r = wrap.getBoundingClientRect(), H0 = (window.innerHeight || document.documentElement.clientHeight) - Math.max(0, r.top);
+    let h = H0 - (PH() ? 6 : 8);
+    // (the answer lies over the photo's corner on the back — same size as the front)
+    // no dead black band: never taller than the photo at this width (+ its margins)
+    const c0 = C.length ? C[(i % C.length + C.length) % C.length] : null, im0 = c0 && IC[c0.src];
+    if (im0 && im0.naturalWidth) { const M = PH() ? 6 : 12, T = PH() ? 6 : 8; h = Math.min(h, (r.width - 2 * M) * im0.naturalHeight / im0.naturalWidth + T + 30); }   // (screen px, like h)
+    const z = r.height / Math.max(1, wrap.offsetHeight) || 1;   // Janki zooms card content: screen px → CSS px
+    h = h / z;
+    const HK = window.__jkaCadH;
+    if (back && HK && HK.k === key && !PH()) h = HK.h;   // the answer side: exactly the question's height (only the width changes)
+    else if (!back) window.__jkaCadH = {k: key, h};
+    if (h > 160 && Math.abs((parseFloat(wrap.style.height) || 0) - h) > 4) wrap.style.height = Math.floor(h) + 'px';
+  }
+  function draw() {
+    if (!alive || !C.length) { tag.textContent = C.length ? '' : 'No cadaver photo'; return; }
+    i = (i % C.length + C.length) % C.length; window.__jkaCadIdx = {k: key, i};
+    const c = C[i], im = load(c.src);
+    tag.textContent = 'Cadaver photo ' + (i + 1) + ' of ' + C.length;
+    if (!(im.complete && im.naturalWidth)) { im.addEventListener('load', () => { if (C[i] === c) { fit(); draw(); } }, {once: true}); return; }
+    fit();
+    const r = wrap.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.max(1, Math.round(r.width * dp)); cv.height = Math.max(1, Math.round(r.height * dp));
+    const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+    const M = (PH() ? 6 : 12) * dp, T = (PH() ? 6 : 8) * dp, TT = 30 * dp, W0 = cv.width - 2 * M, H0 = cv.height - T - TT, k = Math.min(W0 / im.naturalWidth, H0 / im.naturalHeight);   // TT: the counter's strip
+    const W = im.naturalWidth * k, H = im.naturalHeight * k, ox = (cv.width - W) / 2, oy = TT + (H0 - H) / 2;
+    g.imageSmoothingQuality = 'high'; g.drawImage(im, ox, oy, W, H);
+    const same = q => Math.abs(q[0] - c.b[0]) < 0.004 && Math.abs(q[1] - c.b[1]) < 0.004;
+    const R = q => [Math.floor(ox + q[0] * W) - 1, Math.floor(oy + q[1] * H) - 1, Math.ceil(q[2] * W) + 2, Math.ceil(q[3] * H) + 2];
+    if (!cadAllGet()) (c.all.length ? c.all : [c.b]).forEach(q => { if (same(q)) return; g.fillStyle = '#1c1e24'; g.fillRect(...R(q)); });
+    if (!back) { g.fillStyle = '#35c8ff'; g.fillRect(...R(c.b)); g.fillStyle = '#06202c'; g.font = '600 ' + (14 * dp) + 'px -apple-system, system-ui, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', ox + (c.b[0] + c.b[2] / 2) * W, oy + (c.b[1] + c.b[3] / 2) * H); }
+    else { g.strokeStyle = '#35c8ff'; g.lineWidth = 2.5 * dp; g.strokeRect(...R(c.b)); }
+    C.forEach((q, j) => { if (j !== i) load(q.src); });   // the others, ready for scrolling
+  }
+  let acc = 0;
+  wrap.addEventListener('wheel', ev => { if (C.length < 2) return; ev.preventDefault(); acc += ev.deltaY; if (Math.abs(acc) < 60) return; i += Math.sign(acc); acc = 0; draw(); }, {passive: false});
+  let tx = null;
+  wrap.addEventListener('touchstart', ev => { tx = ev.touches.length === 1 ? ev.touches[0].clientX : null; }, {passive: true});
+  wrap.addEventListener('touchend', ev => { if (tx == null || C.length < 2) return; const d = ev.changedTouches[0].clientX - tx; tx = null; if (Math.abs(d) > 40) { i += d < 0 ? 1 : -1; draw(); } }, {passive: true});
+  const ro = new ResizeObserver(() => { fit(); draw(); }); ro.observe(wrap);
+  window.addEventListener('resize', fit);
+  fit(); draw(); [60, 300].forEach(ms => setTimeout(() => { if (alive) { fit(); draw(); } }, ms));
+  live = {stop() { alive = false; ro.disconnect(); window.removeEventListener('resize', fit); }};
+}
+
 function mount(root, cfg) {
   if (live) live.stop();
   // Lite deck (slower devices): simplified models ("…_lite.glb"), 1× pixels, no anti-aliasing, lite CT context
@@ -170,6 +255,7 @@ function mount(root, cfg) {
   const ctxModel = LITE ? CT_CONTEXT.model.replace(/\.glb$/, '_lite.glb') : CT_CONTEXT.model;
   root.innerHTML = '';
   root.style.removeProperty('display');
+  if (root.getAttribute('data-cad') === '1') { mountCad(root, cfg); return; }   // Cadaver cards: photo only — no 3D engine / models (fast)
   // recall cards (attachments / innervation / action): the model is on the front only the
   // first time; once the answer has been seen, the front is just the question
   // recall cards (attachments / innervation / key facts): the model on the front is set on the
@@ -260,6 +346,8 @@ function mount(root, cfg) {
         ? new THREE.MeshLambertMaterial({color: base, emissive: layer === 'nerve' ? 0x302400 : 0x000000})
         : new THREE.MeshStandardMaterial({color: base, roughness: layer === 'bone' ? 0.85 : 0.6,
         metalness: 0, emissive: layer === 'nerve' ? 0x302400 : 0x000000});
+      // thin sheets are single surfaces: draw both sides, so they look the same from behind
+      if (/fascia|aponeuro|retinacul|membrane|sheath|septum|tract|flexor expansion|extensor expansion/i.test(name)) o.material.side = THREE.DoubleSide;
       o.userData.base = base;
       parts.push({mesh: o, name, key: norm(name), layer, box: new THREE.Box3().setFromObject(o)});
     });
@@ -945,6 +1033,7 @@ function mount(root, cfg) {
     const boneLigCard = !boneCard && target.length && target.every(p => p.layer === 'bone' || p.layer === 'ligament' || p.layer === 'capsule');   // e.g. sciatic foramina: bone + ligaments only   // osteology: the skeleton alone
     const layers = new Set(names(cfg.show || (boneCard ? 'bone' : (ligCard || boneLigCard) ? 'bone,ligament' : (mode === 'nerve' ? 'bone,muscle,nerve,ligament' : 'bone,muscle,ligament')))
       .map(norm).map(x => x.replace(/s$/, '').replace('artery', 'vessel').replace('arterie', 'vessel')));
+    if (!cfg.show && norm(cfg.region || '') === 'hand' && target.some(p => p.layer === 'muscle')) layers.delete('ligament');   // hand muscles: the ligaments would cover them (Lig. button brings them back)
     const inRegion = p => p.box.max.y > yr[0] && p.box.min.y < yr[1];
     const isolate = norm(cfg.region || '') === 'vertebra';   // a vertebra on its own, like a bench specimen
     parts.forEach(p => {
@@ -1434,14 +1523,25 @@ function mount(root, cfg) {
     const fbox = (mode === 'find' || mode === 'peel' || tbox.isEmpty()) ? focus : tbox;
     const size = fbox.getSize(new THREE.Vector3());
     const d = dir(cfg.cam, left);
-    let radOn = false, rad = null, radWant = false;   // radWant: opening in X-ray — draw nothing until it's on   // X-ray mode (declared early: fit() reads it)
+    let radOn = false, rad = null, radWant = false, cadWant = false;   // cadWant: a Cadaver card — no 3D frame before the photo   // radWant: opening in X-ray — draw nothing until it's on   // X-ray mode (declared early: fit() reads it)
     // the view widget and the layer list sit against the window's left edge (the card's own
     // margins would otherwise inset them)
     // fill exactly the space left under the prompt (Janki zooms card content to fit, so a
     // 100vh-based height could overflow and let the card scroll)
     function fitHeight() {
       // phones: one fixed CSS height on both sides, so revealing the answer never resizes the model
-      if (window.matchMedia && (matchMedia('(hover: none)').matches || matchMedia('(max-width: 720px)').matches)) { wrap.style.height = ''; return; }
+      if (window.matchMedia && (matchMedia('(hover: none)').matches || matchMedia('(max-width: 720px)').matches)) {
+        // phones: the model fills the screen down to the bottom edge (play / pause sits level with AnkiMobile's gear);
+        // on the answer side it gives up just enough height for the answer below it (+ a gap)
+        const R0 = wrap.getBoundingClientRect(), z0 = R0.height / Math.max(1, wrap.offsetHeight) || 1;
+        const avail = (window.innerHeight || document.documentElement.clientHeight) - Math.max(0, R0.top);
+        const rc0 = root.closest('.jka-split'), rt0 = rc0 && rc0.querySelector('.jka-right');
+        let h = avail - 6;   // a little slack: an exact fit made the theme's fits / scrolls check flip → the view jittered
+        if (rt0) { rt0.style.height = 'auto'; rt0.style.maxHeight = 'none'; h = Math.max(avail * 0.5, avail - rt0.scrollHeight * z0 - 22 - 64); }   // − the gear row
+        const hpx0 = Math.floor(h / z0);
+        if (h > 200 && Math.abs((parseFloat(wrap.style.height) || 0) - hpx0) > 4) wrap.style.setProperty('height', hpx0 + 'px', 'important');   // only real changes
+        return;
+      }
       const sc = document.getElementById('jk-sc') || document.scrollingElement || document.documentElement;
       const R = wrap.getBoundingClientRect(), z = R.height / Math.max(1, wrap.offsetHeight) || 1;
       const rc = root.closest('.jka-split'), rt = rc && rc.querySelector('.jka-right');
@@ -1897,12 +1997,16 @@ function mount(root, cfg) {
     }
     wrap.appendChild(zb);
 
+    // ---- imaging: one chip ("Imaging") + one selector Simulated | Real CT | Cryosection | X-ray ----
+    let realSet = null, realMode = 'sim', syncSel = () => {}, pickImg = () => {}, realOK = false;
     // ---- layer chips (explore) — both sides; stacked under the view widget ----
     const bar = document.createElement('div'); bar.className = 'jka-chips';
     {
-      [['bone', 'Bone'], ['muscle', 'Muscle'], ['ligament', 'Lig.'], ['nerve', 'Nerve'], ['vessel', 'Artery'], ['vein', 'Vein']].forEach(([l, t]) => {
+      // arteries + veins are one chip ("Vessels")
+      const LAY = l => l === 'vessels' ? ['vessel', 'vein'] : [l];
+      [['bone', 'Bone'], ['muscle', 'Muscle'], ['ligament', 'Lig.'], ['nerve', 'Nerve'], ['vessels', 'Vessels']].forEach(([l, t]) => {
         const b = document.createElement('button');
-        const on = () => parts.some(p => p.layer === l && p.mesh.visible);
+        const on = () => parts.some(p => LAY(l).includes(p.layer) && p.mesh.visible);
         b.textContent = t; b.dataset.l = l; b.className = on() ? 'jka-b on' : 'jka-b';
         b.onclick = () => {
           if (l === 'ligament') {   // one setting for ligaments + capsules: Lig. → Lig. + capsule → off
@@ -1911,23 +2015,84 @@ function mount(root, cfg) {
             parts.forEach(p => { if (!inRegion(p)) return; if (p.layer === 'ligament') p.mesh.visible = nl; if (p.layer === 'capsule') p.mesh.visible = nc; });
             b.textContent = nc ? 'Lig. + capsule' : 'Lig.'; b.className = nl ? 'jka-b on' : 'jka-b'; dirty = true; return;
           }
-          const v = !on(); parts.forEach(p => { if (p.layer === l && inRegion(p)) p.mesh.visible = v; });
+          const v = !on(); parts.forEach(p => { if (LAY(l).includes(p.layer) && inRegion(p)) p.mesh.visible = v; });
           b.className = v ? 'jka-b on' : 'jka-b'; dirty = true; };
         bar.appendChild(b);
       });
       // CT: a simulated axial CT slice (inset) through the model, the asked structure tinted.
       // Built by cutting the meshes with a plane: each cut is filled with a CT grey (front
       // faces write depth only, back faces get the tissue's grey — so only the cut shows).
-      const cb = document.createElement('button'); cb.textContent = 'CT'; cb.dataset.l = 'ct'; cb.className = 'jka-b';
+      const cb = document.createElement('button'); cb.textContent = 'Imaging'; cb.dataset.l = 'img'; cb.className = 'jka-b';
       let ctWant = false; try { ctWant = localStorage.getItem('jka-ct') === '1'; } catch (x) {}
-      cb.onclick = () => { setCT(!ctOn); };
+      realOK = /lowerlimb|upperlimb|trunk/.test(String(cfg.model || '')) && root.getAttribute('data-real') !== '0';   // real images: the models mapped to the VHM
+      let lastImg = 'sim'; try { lastImg = localStorage.getItem('jka-img') || 'sim'; } catch (x) {}
+      // the modality that shows this card's structure best (imaging opens on it; X-ray is kept if you were in it)
+      const bestImg = () => {
+        if (!realOK) return 'sim';
+        const female = root.getAttribute('data-real') === 'high', L = new Set(target.map(p => p.layer));
+        if (LM || (L.size && [...L].every(l => l === 'bone'))) return 'ct';
+        if (L.has('nerve') || L.has('vessel') || L.has('vein')) return 'cryo';
+        return female ? 'mri' : 'cryo';   // muscle / ligament / capsule / organ: soft-tissue contrast
+      };
+      const cardKey = cfg.name + '|' + cfg.meshes, KEEP = window.__jkaCardImg;
+      if (KEEP && KEEP.k === cardKey) lastImg = KEEP.m;   // the other side of the same card: stay on what you were viewing
+      else lastImg = bestImg();   // a new card: its best modality (X-ray isn't carried over from earlier cards)
+      window.__jkaCardImg = {k: cardKey, m: lastImg, ax: KEEP && KEEP.k === cardKey ? KEEP.ax : 'ax'};
+      if (!realOK && (lastImg === 'ct' || lastImg === 'cryo' || lastImg === 'mri')) lastImg = 'sim';
+      if (lastImg === 'mri' && !(realOK && root.getAttribute('data-real') === 'high')) lastImg = 'ct';
+      if (lastImg === 'cad' && !((document.getElementById('jka-cad')))) lastImg = 'ct';
+      if (realOK && lastImg === 'sim') lastImg = 'ct';   // real images installed: no simulated CT
+      const CADCARD = root.getAttribute('data-cad') === '1';   // a Cadaver card: always the photo (its list is read when drawn)
+      if (CADCARD) { cadWant = true; wrap.classList.add('jka-cadcard'); lastImg = 'cad'; ctWant = true; window.__jkaCardImg.m = 'cad'; }   // Cadaver ID cards open on the photo
+      cb.onclick = () => { if (ctOn || radOn) { if (ctOn) setCT(false); if (radOn) setRad(false); syncSel(); } else pickImg(bestImg()); };
       bar.appendChild(cb);
+      const isel = document.createElement('div'); isel.className = 'jka-ctsel jka-isel'; isel.style.display = 'none';
+      const hasMRI = realOK && root.getAttribute('data-real') === 'high';   // MRI: the High (female) set only
+      const cadRead = () => { const all = [...document.querySelectorAll('#jka-cad')], el = all[all.length - 1];   // the newest card's
+        return el ? [...el.querySelectorAll('img')].map(im => ({src: im.getAttribute('src'), b: (im.getAttribute('data-b') || '').split(',').map(Number),
+          all: (im.getAttribute('data-all') || '').split(';').filter(Boolean).map(r => r.split(',').map(Number))})).filter(c => c.src && c.b.length === 4) : []; };
+      root.__cadRead = cadRead;
+      const cadEl = (root.parentNode || document).querySelector('#jka-cad') || document.getElementById('jka-cad');
+      const CAD = cadEl ? [...cadEl.querySelectorAll('img')].map(im => ({src: im.getAttribute('src'), b: (im.getAttribute('data-b') || '').split(',').map(Number),
+        all: (im.getAttribute('data-all') || '').split(';').filter(Boolean).map(r => r.split(',').map(Number))})).filter(c => c.src && c.b.length === 4) : [];
+      window.__jkaCAD = CAD; root.__cad = CAD;
+      [['sim', 'Simulated CT'], ['ct', 'Real CT'], ['mri', 'MRI'], ['cryo', 'Cryosection'], ['cad', 'Cadaver'], ['xray', 'X-ray']].forEach(([k, t]) => {
+        if (k === 'cad' && !CAD.length) return;
+        if (!realOK && (k === 'ct' || k === 'cryo')) return;
+        if (k === 'mri' && !hasMRI) return;
+        if (realOK && k === 'sim') return;
+        const b = document.createElement('button'); b.className = 'jka-ctsb'; b.textContent = t; b.dataset.k = k;
+        b.addEventListener('pointerdown', ev => ev.stopPropagation());
+        b.onclick = ev => { ev.stopPropagation(); pickImg(k); }; isel.appendChild(b); });
+      // Exit imaging: one button for every imaging view (it stays put while you switch views)
+      const iexit = document.createElement('button'); iexit.className = 'jka-ctoff jka-iexit'; iexit.textContent = 'Exit imaging';
+      iexit.style.display = 'none'; iexit.addEventListener('pointerdown', ev => ev.stopPropagation());
+      iexit.onclick = ev => { ev.stopPropagation(); if (radOn) setRad(false); if (ctOn) setCT(false); syncSel(); };
+      wrap.appendChild(isel); wrap.appendChild(iexit);
+      pickImg = k => {   // exactly one imaging view at a time
+        lastImg = k; try { localStorage.setItem('jka-img', k); } catch (x) {}
+        if (window.__jkaCardImg) window.__jkaCardImg.m = k;
+        if (k === 'xray') { if (!radOn) setRad(true); }
+        else { if (radOn) setRad(false); if (!ctOn) setCT(true); if (realSet) realSet(k); }
+        syncSel(); };
+      syncSel = () => {
+        const on = ctOn || radOn, cur = radOn ? 'xray' : ctOn ? realMode : '';
+        isel.style.display = on ? '' : 'none'; cb.className = on ? 'jka-b on' : 'jka-b';
+        // X-ray keeps the layer chips on the left: the view buttons stack under them there;
+        // in the CT views (chips hidden) they float as their own column
+        // X-ray: the layer chips are hidden (CSS), so the view buttons are the only column, with an exit
+        if (isel.parentNode !== wrap) wrap.appendChild(isel);
+        iexit.style.display = on ? '' : 'none';
+        // Exit imaging sits in the imaging window's bottom-left corner (the CT box; X-ray: the film area)
+        const host = ctOn && ct && ct.box ? ct.box : wrap; if (iexit.parentNode !== host) host.appendChild(iexit);
+        isel.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === cur));
+        if (!on) wrap.classList.remove('jka-cadmode'); };   // cadaver: no other imaging options (Exit imaging only)
+      window.__jkaLastImg = () => lastImg;
       if (ctWant) setTimeout(() => setCT(true), 0);
       const rb = document.createElement('button'); rb.textContent = 'X-ray'; rb.dataset.l = 'xray'; rb.className = 'jka-b';
       let rOn = false; try { rOn = localStorage.getItem('jka-rad') === '1'; } catch (x) {}
       rb.onclick = () => setRad(!radOn);
-      bar.appendChild(rb);
-      radWant = !!(rOn || cfg.xray);
+      radWant = !!cfg.xray || (rOn && !!(window.__jkaCardImg && window.__jkaCardImg.k === cfg.name + '|' + cfg.meshes && window.__jkaCardImg.m === 'xray'));   // X-ray only for X-ray ID cards, or the other side of a card you were viewing in X-ray
       if (radWant) {
         if (back && window.__jkaWasRad) wrap.classList.add('jka-nofade');   // the question was a film too: no fade-out/in
         Promise.resolve().then(() => setRad(true, !!cfg.xray, true));
@@ -1942,8 +2107,9 @@ function mount(root, cfg) {
       ctOn = on; wrap.classList.toggle('jka-ctmode', on); root.classList.remove('jka-ctpre');   // CT: the view crosshair isn't needed
       // in CT the layer list is replaced by one button that leaves CT
 
-      wrap.querySelectorAll('button[data-l=ct]').forEach(b => { b.className = on ? 'jka-b on' : 'jka-b'; });
-      try { localStorage.setItem('jka-ct', on ? '1' : '0'); } catch (x) {}
+      if (!on) { realSet = null; realMode = 'sim'; }
+      Promise.resolve().then(() => syncSel());
+      if (!cadWant) { try { localStorage.setItem('jka-ct', on ? '1' : '0'); } catch (x) {} }   // a Cadaver card's photo isn't your 'imaging on' choice for the next card
       if (!on) { if (ct) { ct.ro.disconnect(); ct.box.remove(); if (ct.onEsc) document.removeEventListener('keydown', ct.onEsc, true);
         if (ct.mini) { if (miniCam) { cam.zoom = 1; pan.copy(miniCam.pan); baseY = miniCam.by; miniCam = null; applyView(); } wrap.insertBefore(renderer.domElement, wrap.firstChild); ct.mini.remove(); Object.values(ct.marks || {}).forEach(m => scene.remove(m)); fit(); }
         lab.style.display = ''; svg.style.display = ''; renderer.domElement.style.visibility = ''; ct = null; } dirty = true; return; }
@@ -2022,18 +2188,18 @@ function mount(root, cfg) {
       head.innerHTML = 'CT <span>(simulated) · scroll a pane to move its slice · click to aim the others</span>';
       box.appendChild(head); wrap.appendChild(box);
       // the layer list is hidden in CT: one button (bottom-left of the CT screen) leaves CT
-      const xb2 = document.createElement('button'); xb2.className = 'jka-ctoff'; xb2.textContent = 'Disable CT';
+      const xb2 = document.createElement('button'); xb2.className = 'jka-ctoff'; xb2.textContent = 'Exit imaging';
       xb2.addEventListener('pointerdown', ev => ev.stopPropagation()); xb2.onclick = ev => { ev.stopPropagation(); setCT(false); };
       box.appendChild(xb2);
       lab.style.display = 'none'; svg.style.display = 'none';
-      let mini = null;
-      if (back) {
-        mini = document.createElement('div'); mini.className = 'jka-mini'; wrap.appendChild(mini);
+      let mini = null, marksSync = null;
+      if (true) {   // a small 3D view (bottom right) on both sides: shows where the slice is
+        mini = document.createElement('div'); mini.className = 'jka-mini'; box.appendChild(mini);   // inside the scan window
         mini.appendChild(renderer.domElement); fit(); dirty = true;
         // the preview is small: pull back so the whole region fits (restored when CT closes)
         miniCam = {pan: pan.clone(), by: baseY};
         pan.set(0, 0); baseY = 0; cam.zoom = 0.4; applyView();   // wider lens (survives the camera glide)
-      } else renderer.domElement.style.visibility = 'hidden';
+      }
       const ref = tbox.isEmpty() ? focus : tbox, c = ref.getCenter(new THREE.Vector3());
       const fb = focus.clone(); fb.min.y = Math.max(fb.min.y, yr[0]); fb.max.y = Math.min(fb.max.y, yr[1]);
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -2073,16 +2239,1027 @@ function mount(root, cfg) {
         pn.half = Math.max((v1 - v0) / 2, (u1 - u0) / 2 * asp) * 1.04; pn.cu = (u0 + u1) / 2; pn.cvv = (v0 + v1) / 2; pn.baseKey = null;
       }
       fitBody();
+      realViews();   // (also the plane column for the simulated CT; the real views only if realOK)
+      // ---- Real CT / Cryosection (Visible Human male, NLM) ----
+      // Media: _jk3d_vhm.json (meta), _jk3d_vhm_fresh.bin.gz (5 mm clinical CT), _jk3d_vhm_c<N>.jpg
+      // (cryosection photos every 10 mm). The level follows the simulated axial slice: model
+      // height (m) → VHM slice number by anchors (iliac crest, femoral head top, knee, ankle, sole).
+      // The VHM feet are plantarflexed, so foot levels are approximate.
+      function realViews() {
+        // model height (m, shared by all three models) → VHM slice. Axial skeleton: C1, top of manubrium,
+        // top of L4, iliac crest; lower limb: femoral head top, knee, ankle, sole. The VHM arms hang with
+        // the forearms bent across the front of the pelvis, so the arm has its own table (shoulder,
+        // elbow, wrist, fingertips) and forearm / hand levels are approximate.
+        // Low = the male set (_jk3d_vhm*), High = the female set (_jk3d_vhf*: 1 mm slices). Each set's
+        // json may carry its own anchors {axial, arm} and slice range; the male tables are the default.
+        const ARM = /upperlimb/.test(String(cfg.model || ''));
+        const PRE = root.getAttribute('data-real') === 'high' ? '_jk3d_vhf' : '_jk3d_vhm';
+        const hasMRI2 = PRE === '_jk3d_vhf';
+        let AN = ARM
+          ? [[1.55, 1185], [1.405, 1312], [1.087, 1665], [0.856, 1780], [0.699, 1835]]
+          : [[1.55, 1185], [1.404, 1300], [1.036, 1712], [1.012, 1735], [0.884, 1860], [0.432, 2320], [0.08, 2690], [0.0, 2878]];
+        let S0 = 1012, S1 = 2893;
+        const toSlice = y => { for (let i = 0; i < AN.length - 1; i++) { const [y0, s0] = AN[i], [y1, s1] = AN[i + 1];
+          if (y >= y1 || i === AN.length - 2) return Math.round(s0 + (y - y0) / (y1 - y0) * (s1 - s0)); } return AN[0][1]; };
+        const toY = s => { for (let i = 0; i < AN.length - 1; i++) { const [y0, s0] = AN[i], [y1, s1] = AN[i + 1];
+          if (s <= s1 || i === AN.length - 2) return y0 + (s - s0) / (s1 - s0) * (y1 - y0); } return AN[0][0]; };
+        const view = document.createElement('div'); view.className = 'jka-rct'; view.style.display = 'none';
+        const cv = document.createElement('canvas'); view.appendChild(cv);
+        const img = new Image(); img.className = 'jka-rct-img'; view.appendChild(img);
+        // caption + NLM credit: below the scan window, just above the answer bar (bottom of the card
+        // page); inside #qa so the next card's page swap removes it
+        const host = document.getElementById('qa') || document.body;
+        host.querySelectorAll(':scope > .jka-rct-foot').forEach(el => el.remove());
+        const foot = document.createElement('div'); foot.className = 'jka-rct-foot'; foot.style.display = 'none';
+        const cap = document.createElement('div'); cap.className = 'jka-rct-cap'; foot.appendChild(cap);
+        const note = document.createElement('div'); note.className = 'jka-rct-note';
+        note.textContent = 'Courtesy of the U.S. National Library of Medicine (Visible Human Project). Processed for study use; may not reflect the most current data available from NLM.';
+        foot.appendChild(note); (window.matchMedia && (matchMedia('(hover: none)').matches || matchMedia('(max-width: 720px)').matches) ? box : host).appendChild(foot); box.appendChild(view);   // phones: inside the imaging window (moves with it on the answer side)
+        // gone with the CT view
+        new MutationObserver((_, ob) => { if (!box.isConnected) { foot.remove(); iselEl.remove(); ob.disconnect(); } }).observe(wrap, {childList: true});
+        let mode = 'sim', meta = null, vol = null, loading = null, slice = 0;
+        // Real CT plane: axial (stored slices) or a coronal / sagittal reconstruction of the stack
+        let axis = 'ax', cpos = 0, spos = 0, posSet = false, cposF = 0.5, sposF = 0.5;
+        // zoom / pan of the scan image (shift+scroll, shift+drag, the +/- buttons); reset per view / plane
+        let VZ = 1, PXo = 0, PYo = 0;
+        const PHONE = () => !!(window.matchMedia && (matchMedia('(hover: none)').matches || matchMedia('(max-width: 720px)').matches));
+        const LCpx = () => PHONE() ? 6 : 132, TOPpx = () => PHONE() ? 40 : 8, BOTpx = () => PHONE() ? 110 : 8;
+        const zr = (cvv, dp, bx, by, bw, bh) => { const cx = cvv.width / 2, cy = cvv.height / 2;
+          return [cx + (bx - cx) * VZ + PXo * dp, cy + (by - cy) * VZ + PYo * dp, bw * VZ, bh * VZ]; };
+        const zreset = () => { VZ = 1; PXo = 0; PYo = 0; if (img) img.style.transform = ''; };
+        const zimg = () => { img.style.transformOrigin = '50% 50%'; img.style.transform = VZ === 1 && !PXo && !PYo ? '' : 'translate(' + PXo + 'px,' + PYo + 'px) scale(' + VZ + ')'; };
+        // ---- the card's structure outlined on the real images (TotalSegmentator labels on her CT; answer side, female set) ----
+        // labels: [z 2 mm from 1001][j 2 mm rows of the CT crop][i 2 mm cols of the CT crop]
+        const ov = document.createElement('canvas'); ov.className = 'jka-segov'; view.appendChild(ov);
+        let SEG = null, SEGIDS = null, segRect = null;
+        const segWanted = () => PRE === '_jk3d_vhf';   // both sides: on the front the highlight is the question, like the model's
+        function segLoad() {
+          const C3 = window.__jkaSeg || (window.__jkaSeg = {});
+          if (!C3.p) C3.p = fetch(PRE + '_seg.json', {cache: 'no-cache'}).then(r => { if (!r.ok) throw r.status; return r.json(); })
+            .then(m => fetch(PRE + '_' + m.file).then(r => { if (!r.ok) throw r.status; return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
+              .then(b => ({m, v: new Uint8Array(b)})));
+          return C3.p.then(o => { SEG = o; SEGIDS = segIdsFor(o.m);
+            try { const t0 = performance.now(); CARDM = buildCardMask(o.m);
+              if (CARDM && window.__jkaCardMask && !window.__jkaCardMask.solid && !vol)   // landmark: rebuild with the bone snap once the CT is in
+                fetchMeta().then(() => { if (!vol) return; try { CARDM = buildCardMask(o.m); VR.maskKey = null; paint(); } catch (x) {} }).catch(() => {}); if (window.__jkaCardMask) window.__jkaCardMask.ms = Math.round(performance.now() - t0);
+              // open on the feature itself: its middle slice, and the coronal / sagittal planes through it
+              const C = CARDM && window.__jkaCardMask && window.__jkaCardMask.c;
+              if (CARDM && !CARDGO) { CARDGO = true; setTimeout(() => { try { focusView(); paint(); } catch (x) {} }, 0); }
+            } catch (x) { CARDM = null; }
+            return o; });
+        }
+        // ---- the card's own structure in the scan: the 3D model was fitted onto her bones, bone by bone
+        // (SEG.m.warp: per part, similarity transforms in pieces along its length). Its target — the landmark
+        // patch, or the structure's meshes — goes through that fit into the 2 mm label grid. ----
+        let CARDM = null, CARDGO = false;   // Set of label-grid indices (null: the whole-label fallback)
+        function partXf(q, x, y, z) {   // one part's transform at this point (pieces blended along its axis)
+          const u = (x - q.c[0]) * q.ax[0] + (y - q.c[1]) * q.ax[1] + (z - q.c[2]) * q.ax[2], P = q.p;
+          let a = P[0], b = P[0], t = 0;
+          if (P.length > 1) { if (u >= P[P.length - 1][0]) a = b = P[P.length - 1];
+            else if (u > P[0][0]) for (let k = 0; k < P.length - 1; k++) if (u <= P[k + 1][0]) { a = P[k]; b = P[k + 1]; t = (u - a[0]) / Math.max(1e-6, b[0] - a[0]); break; } }
+          const f = m => [m[1] * x + m[2] * y + m[3] * z + m[10], m[4] * x + m[5] * y + m[6] * z + m[11], m[7] * x + m[8] * y + m[9] * z + m[12]];
+          const ra = f(a); if (a === b) return ra; const rb = f(b);
+          return [ra[0] + (rb[0] - ra[0]) * t, ra[1] + (rb[1] - ra[1]) * t, ra[2] + (rb[2] - ra[2]) * t];
+        }
+        const ORD = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth'];
+        function partOfMesh(name) {   // the fitted part a bone mesh belongs to ('' = none: blend by distance)
+          const n = String(name || '').replace(/\.(l|r)$/, ''); let v;
+          if (n === 'Femur') return 'femur'; if (n === 'Hip bone') return 'hip'; if (n === 'Humerus') return 'humerus';
+          if (n === 'Scapula') return 'scapula'; if (n === 'Clavicle') return 'clavicula'; if (n === 'Sacrum') return 'sacrum';
+          if (/^(Tibia|Fibula|Patella)$/.test(n)) return 'leg'; if (/^(Radius|Ulna)$/.test(n)) return 'forearm';
+          if (/^(Talus|Calcaneus|Navicular bone|Cuboid bone|.*cuneiform bone|.*metatarsal bone|.*phalanx of .*(toe|foot))$/.test(n)) return 'foot';
+          if (/^(Scaphoid|Lunate|Triquetrum|Triquetral|Pisiform|Trapezium|Trapezoid|Capitate|Hamate)( bone)?$|metacarpal bone$|phalanx of .* of hand$/.test(n)) return 'hand';
+          if (n === 'Atlas (C1)') return 'vertebrae_C1'; if (n === 'Axis (C2)') return 'vertebrae_C2';
+          if ((v = n.match(/^Vertebra ([CTL]\d+)$/))) return 'vertebrae_' + v[1];
+          if ((v = n.match(/^(\w+) rib$/i)) && ORD.includes(v[1].toLowerCase())) return 'rib:' + (ORD.indexOf(v[1].toLowerCase()) + 1);
+          if (/^(Manubrium of sternum|Body of sternum)$/.test(n)) return 'sternum';
+          return '';
+        }
+        function warpPt(WP, x, y, z, own) {   // model world (m) → CT mm [i, j, slice]: own = this bone's fit only; else the nearest bones' fits, blended
+          const side = x < 0 ? 'right' : 'left', near = [];
+          if (own) {
+            const key = own.startsWith('rib:') ? 'rib_' + side + '_' + own.slice(4) : /^(sacrum|sternum|vertebrae_)/.test(own) ? own : own + '_' + side;
+            const q = WP.find(p => p.k === key); if (q) return partXf(q, x, y, z);
+          }
+          for (const q of WP) {
+            if (q.side !== side && q.side !== 'mid') continue;
+            const db = Math.hypot(Math.max(q.lo[0] - x, 0, x - q.hi[0]), Math.max(q.lo[1] - y, 0, y - q.hi[1]), Math.max(q.lo[2] - z, 0, z - q.hi[2]));
+            if (db > 0.12) continue;
+            let dm = 1e9; const S = q.s;
+            for (let k = 0; k < S.length; k += 3) { const a = S[k] - x, b = S[k + 1] - y, c = S[k + 2] - z, d = a * a + b * b + c * c; if (d < dm) dm = d; }
+            near.push([Math.sqrt(dm), q]);
+          }
+          if (!near.length) return null;
+          near.sort((a, b) => a[0] - b[0]); const d0 = near[0][0];
+          let ws = 0, X = 0, Y = 0, Z = 0;
+          near.filter(n => n[0] < d0 + 0.025).slice(0, 3).forEach(([d, q]) => { const w = 1 / ((d + 0.006) * (d + 0.006)), r = partXf(q, x, y, z); X += w * r[0]; Y += w * r[1]; Z += w * r[2]; ws += w; });
+          return [X / ws, Y / ws, Z / ws];
+        }
+        function cardPts() {   // world points of what the card asks about; solid: fill the inside
+          const out = [], owns = [], v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+          if (LMdef && LMdef.W && LMdef.W.size) {   // a landmark: just its patch on the bone
+            target.forEach(p => { const w = LMdef.W.get(p); if (!w) return; const pos = p.mesh.geometry.attributes.position; p.mesh.updateMatrixWorld();
+              const own = partOfMesh(p.name || p.mesh.name);
+              for (let i = 0; i < pos.count; i++) if (w[i] > 0.3) { v.fromBufferAttribute(pos, i).applyMatrix4(p.mesh.matrixWorld); out.push(v.x, v.y, v.z); owns.push(own); } });
+            return {pts: out, solid: false, owns};
+          }
+          if (LMdef && lmPts.length) { const own = target.length === 1 ? partOfMesh(target[0].name || target[0].mesh.name) : '';
+            lmPts.forEach(q => { out.push(q.x, q.y, q.z); owns.push(own); }); return {pts: out, solid: false, owns}; }
+          target.forEach(p => {   // the structure's surface, sampled ~1.5 mm apart
+            const g = p.mesh.geometry, pos = g.attributes.position, ix = g.index, M = p.mesh.matrixWorld; p.mesh.updateMatrixWorld();
+            const own = partOfMesh(p.name || p.mesh.name);
+            const n = ix ? ix.count / 3 : pos.count / 3, I = k => ix ? ix.getX(k) : k;
+            for (let f = 0; f < n; f++) {
+              a.fromBufferAttribute(pos, I(f * 3)).applyMatrix4(M); b.fromBufferAttribute(pos, I(f * 3 + 1)).applyMatrix4(M); c.fromBufferAttribute(pos, I(f * 3 + 2)).applyMatrix4(M);
+              const s = Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)), k = Math.min(12, Math.ceil(s / 0.0015));
+              for (let i = 0; i <= k; i++) for (let j = 0; j <= k - i; j++) { const u = i / k || 0, w = j / k || 0;
+                out.push(a.x + (b.x - a.x) * u + (c.x - a.x) * w, a.y + (b.y - a.y) * u + (c.y - a.y) * w, a.z + (b.z - a.z) * u + (c.z - a.z) * w); owns.push(own); }
+            }
+          });
+          return {pts: out, solid: true, owns};
+        }
+        function buildCardMask(m) {
+          if (!m.warp || !m.warp.parts || !m.warp.parts.length) return null;
+          const {pts, solid, owns} = cardPts(); if (pts.length < 9) return null;
+          const WP = m.warp.parts, ny = m.ny, nx = m.nx, nz = m.nz, set = new Set();
+          let z0 = 1e9, z1 = -1, j0 = 1e9, j1 = -1, i0 = 1e9, i1 = -1;
+          const put = (zi, jj, ii) => { if (zi < 0 || zi >= nz || jj < 0 || jj >= ny || ii < 0 || ii >= nx) return; set.add((zi * ny + jj) * nx + ii);
+            if (zi < z0) z0 = zi; if (zi > z1) z1 = zi; if (jj < j0) j0 = jj; if (jj > j1) j1 = jj; if (ii < i0) i0 = ii; if (ii > i1) i1 = ii; };
+          let MISS = 0, SNAP = 0;
+          // a landmark on a bone: each patch point onto the nearest CT bone within 8 mm (the fit is a few mm off;
+          // a thin surface patch otherwise floats beside the ridge / tubercle it marks)
+          const f = meta && meta.fresh, BONE = 135;
+          const snapOK = !solid && vol && f && f.slices && f.slices.length > 1;
+          const st = snapOK ? f.slices[1] - f.slices[0] : 1;
+          const ctAt = (i, j, z) => { const ii = Math.round(i / f.px), jj = Math.round(j / f.px), kk = Math.round((z - f.slices[0]) / st);
+            if (ii < 0 || jj < 0 || kk < 0 || ii >= f.nx || jj >= f.ny || kk >= f.nz) return 0; return vol[(kk * f.ny + jj) * f.nx + ii]; };
+          const snap = r => { if (ctAt(r[0], r[1], r[2]) >= BONE) return r; let best = null, bd = 1e9;
+            for (let dz = -8; dz <= 8; dz += 2) for (let dj = -8; dj <= 8; dj += 2) for (let di = -8; di <= 8; di += 2) {
+              const d = di * di + dj * dj + dz * dz; if (d >= bd || d > 64) continue;
+              if (ctAt(r[0] + di, r[1] + dj, r[2] + dz) >= BONE) { bd = d; best = [r[0] + di, r[1] + dj, r[2] + dz]; } }
+            if (best) SNAP++; return best || r; };
+          for (let k = 0; k < pts.length; k += 3) { let r = warpPt(WP, pts[k], pts[k + 1], pts[k + 2], owns && owns[k / 3]); if (!r) { MISS++; continue; }
+            if (snapOK && owns && owns[k / 3]) r = snap(r);
+            put(Math.round((r[2] - m.z0) / m.mm), Math.round(r[1] / 2), Math.round(r[0] / 2)); }
+          if (!set.size) return null;
+          // thicken by one voxel in-plane (closes the sampled surface; a landmark patch gets a 2 mm rim)
+          const base = [...set]; base.forEach(q => { const ii = q % nx, jj = ((q - ii) / nx) % ny, zi = (q - ii - jj * nx) / (nx * ny);
+            for (let dz = solid ? -1 : 0; dz <= (solid ? 1 : 0); dz++) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) put(zi + dz, jj + dj, ii + di); });   // (solid: also across slices — closes the rings)
+          const SHELL = set.size;
+          if (solid) {   // fill each axial slice's enclosed area
+            const W2 = i1 - i0 + 3, H2 = j1 - j0 + 3, seen = new Uint8Array(W2 * H2), st = [];
+            for (let zi = z0; zi <= z1; zi++) {
+              seen.fill(0); st.length = 0;
+              const on = (x, y) => { const ii = x + i0 - 1, jj = y + j0 - 1; return ii >= 0 && jj >= 0 && ii < nx && jj < ny && set.has((zi * ny + jj) * nx + ii); };
+              for (let x = 0; x < W2; x++) { st.push(x, 0, x, H2 - 1); } for (let y = 0; y < H2; y++) { st.push(0, y, W2 - 1, y); }
+              while (st.length) { const y = st.pop(), x = st.pop(); if (x < 0 || y < 0 || x >= W2 || y >= H2) continue; const o = y * W2 + x; if (seen[o] || on(x, y)) continue; seen[o] = 1; st.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1); }
+              for (let y = 1; y < H2 - 1; y++) for (let x = 1; x < W2 - 1; x++) if (!seen[y * W2 + x]) put(zi, y + j0 - 1, x + i0 - 1);
+            }
+          }
+          // focus, per plane: the plane position where the feature's cross-section is largest, and the middle of the
+          // feature within that plane (axial: slice; coronal: row j; sagittal: column i) — CT mm
+          const pz = new Map(), pj = new Map(), pi = new Map(), inc = (M2, k) => M2.set(k, (M2.get(k) || 0) + 1);
+          const dec = q => { const ii = q % nx, jj = ((q - ii) / nx) % ny, zi = (q - ii - jj * nx) / (nx * ny); return [ii, jj, zi]; };
+          set.forEach(q => { const [ii, jj, zi] = dec(q); inc(pz, zi); inc(pj, jj); inc(pi, ii); });
+          const argmax = M2 => { let kb = null, nb = -1; M2.forEach((c2, k) => { if (c2 > nb) { nb = c2; kb = k; } }); return kb; };
+          const zb = argmax(pz), jb = argmax(pj), ib = argmax(pi);
+          const mid = (test, f1, f2) => { let a = 0, b = 0, k2 = 0, a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+            set.forEach(q => { const d = dec(q); if (!test(d)) return; const u = f1(d), v = f2(d); a += u; b += v; k2++;
+              if (u < a0) a0 = u; if (u > a1) a1 = u; if (v < b0) b0 = v; if (v > b1) b1 = v; });
+            return [a / k2, b / k2, a1 - a0 + 2, b1 - b0 + 2]; };   // middle (u, v) and extent (w, h) within the plane
+          const zmm = zi => m.z0 + zi * m.mm;
+          const ax = mid(d => d[2] === zb, d => d[0] * 2, d => d[1] * 2);        // axial at the widest slice: (i, j)
+          const co = mid(d => d[1] === jb, d => d[0] * 2, d => zmm(d[2]));       // coronal at the widest row: (i, z)
+          const sg = mid(d => d[0] === ib, d => d[1] * 2, d => zmm(d[2]));       // sagittal at the widest column: (j, z)
+          const n = set.size, c = [ax[0], ax[1], zmm(zb)];
+          const planes = {ax: {slice: zmm(zb), i: ax[0], j: ax[1], w: ax[2], h: ax[3]}, cor: {j: jb * 2, i: co[0], z: co[1], w: co[2], h: co[3]},
+            sag: {i: ib * 2, j: sg[0], z: sg[1], w: sg[2], h: sg[3]}};
+          window.__jkaCardMask = {planes, snap: SNAP, snapOK: !!snapOK, n, shell: SHELL, pts: pts.length / 3, solid, c: c.map(v => Math.round(v)), box: [i0 * 2, i1 * 2, j0 * 2, j1 * 2, m.z0 + z0 * m.mm, m.z0 + z1 * m.mm], miss: MISS};
+          return set;
+        }
+        // card meshes → label ids (side from the mesh's .l / .r, else the limb being reviewed)
+        function segIdsFor(m) {
+          const byName = {}; Object.entries(m.names).forEach(([k, n]) => { byName[n] = +k; });
+          const out = new Set(), lim = left ? 'left' : 'right';
+          String(cfg.meshes || '').split(',').map(x => x.trim()).filter(Boolean).forEach(raw => {
+            const sm = raw.match(/\.(l|r)$/), side = sm ? (sm[1] === 'l' ? 'left' : 'right') : lim, n = raw.replace(/\.(l|r)$/, '').toLowerCase();
+            const add = k => { if (byName[k] != null) out.add(byName[k]); };
+            let v;
+            if (n === 'femur') add('femur_' + side);
+            else if (n === 'hip bone') add('hip_' + side);
+            else if (n === 'humerus') add('humerus_' + side);
+            else if (n === 'scapula') add('scapula_' + side);
+            else if (n === 'clavicle') add('clavicula_' + side);
+            else if (n === 'sacrum') add('sacrum');
+            else if (n === 'atlas (c1)') add('vertebrae_C1');
+            else if (n === 'axis (c2)') add('vertebrae_C2');
+            else if ((v = n.match(/^vertebra ([ctl])(\d+)$/))) add('vertebrae_' + v[1].toUpperCase() + v[2]);
+            else if ((v = n.match(/^gluteus (maximus|medius|minimus) muscle$/))) add('gluteus_' + v[1] + '_' + side);
+            else if (/^(iliacus muscle|psoas major)$/.test(n)) add('iliopsoas_' + side);
+            else if (/spinal cord/.test(n)) add('spinal_cord');
+            else if (/^(iliocostalis|longissimus|spinalis)/.test(n)) add('autochthon_' + side);
+            else if (/^(manubrium|body of sternum|xiphoid)/.test(n)) add('sternum');
+          });
+          return out;
+        }
+        const lerpTab = (tab, z, a) => { if (!tab || !tab.length) return 0; if (z <= tab[0][0]) return tab[0][a]; for (let i = 1; i < tab.length; i++) if (z <= tab[i][0]) {
+          const t = (z - tab[i - 1][0]) / Math.max(1, tab[i][0] - tab[i - 1][0]); return tab[i - 1][a] + (tab[i][a] - tab[i - 1][a]) * t; } return tab[tab.length - 1][a]; };
+        // sample the label grid: z level (slice number), j / i in 2 mm CT-crop units
+        const segAt = (z, j, i) => { const m = SEG.m, zi = Math.round((z - m.z0) / m.mm), jj = Math.round(j), ii = Math.round(i);
+          if (zi < 0 || zi >= m.nz || jj < 0 || jj >= m.ny || ii < 0 || ii >= m.nx) return 0; const q = (zi * m.ny + jj) * m.nx + ii;
+          return CARDM ? (CARDM.has(q) ? 1 : 0) : SEGIDS.has(SEG.v[q]) ? 1 : 0; };
+        // draw: build a W x H mask with f(px, py) → 0/1 in image pixels, then put it over the image rect (canvas px)
+        function segDraw(W, H, f, rect) {
+          const r = view.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1);
+          ov.width = Math.max(1, Math.round(r.width * dp)); ov.height = Math.max(1, Math.round(r.height * dp));
+          const g = ov.getContext('2d'); g.clearRect(0, 0, ov.width, ov.height);
+          if (!rect || !W || !H) return;
+          const mk = new Uint8Array(W * H); let any = 0;
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (f(x, y)) { mk[y * W + x] = 1; any = 1; }
+          if (!any) return;
+          const LMK = CARDM && window.__jkaCardMask && !window.__jkaCardMask.solid, EA = LMK ? 115 : 255, FA = LMK ? 125 : 46;   // landmarks: a blue-tinted fill, soft edge
+          const t = document.createElement('canvas'); t.width = W; t.height = H; const tg = t.getContext('2d'), id = tg.createImageData(W, H);
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * 4, inside = mk[y * W + x];
+            const edge = inside && (x === 0 || y === 0 || x === W - 1 || y === H - 1 || !mk[y * W + x - 1] || !mk[y * W + x + 1] || !mk[(y - 1) * W + x] || !mk[(y + 1) * W + x]);
+            id.data[o] = 53; id.data[o + 1] = 200; id.data[o + 2] = 255; id.data[o + 3] = edge ? EA : inside ? FA : 0; }
+          tg.putImageData(id, 0, 0);
+          g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(t, rect[0], rect[1], rect[2], rect[3]);
+        }
+        function segPaint(info) {   // info: what was just drawn, and where (canvas px)
+          if (!segWanted()) { ov.width = 1; return; }
+          if (!SEG) { segLoad().then(() => { if (mode === info.mode) segPaint(info); }).catch(() => {}); return; }
+          if (!CARDM && (!SEGIDS || !SEGIDS.size)) { ov.width = 1; return; }
+          const R = SEG.m.reg || {}, d = info;
+          if (d.mode === 'ct') {   // CT crop frame (1 mm): axial nx×ny, coronal nx×rows, sagittal ny×rows
+            const f = meta.fresh, rows = d.th, k2 = f.px / 2;   // CT px → 2 mm label units
+            if (axis === 'ax') return segDraw(Math.round(f.nx * k2), Math.round(f.ny * k2), (x, y) => segAt(slice, y, x), d.rect);
+            const zOf = y => S0 + y * f.px * (d.th > 1 ? (S1 - S0) / (f.px * (rows - 1)) / (1 / f.px) : 1);
+            const H2 = Math.min(rows, 900), zs = y => S0 + (y / (H2 - 1)) * (S1 - S0);
+            if (axis === 'cor') return segDraw(Math.round(f.nx * k2), H2, (x, y) => segAt(zs(y), cpos * k2, x), d.rect);
+            return segDraw(Math.round(f.ny * k2), H2, (x, y) => segAt(zs(y), x, spos * k2), d.rect);
+          }
+          if (d.mode === 'mri') {   // MRI grid → CT 2 mm: j = 2·(anterior row) + dy, i = x + dx  (reg.mri by level)
+            const M = mriMeta, NA = M.na, rowsA = r => r * (M.da / 2);
+            const dy = z => lerpTab(R.mri, z, 1), dx = z => lerpTab(R.mri, z, 2), zs = y => M.z0 + y * M.dz;
+            if (axis === 'ax') { const z = d.z; return segDraw(M.nx, NA, (x, y) => segAt(z, rowsA(y) + dy(z), x + dx(z)), d.rect); }
+            if (axis === 'cor') { const r = NA - 1 - d.ai; return segDraw(M.nx, M.nz, (x, y) => segAt(zs(y), rowsA(r) + dy(zs(y)), x + dx(zs(y))), d.rect); }
+            return segDraw(NA, M.nz, (x, y) => segAt(zs(y), rowsA(x) + dy(zs(y)), d.xi + dx(zs(y))), d.rect);
+          }
+          if (d.mode === 'mrihead') { const h = d.h, n = h.n, k = h.px / 2;
+            return segDraw(n, n, (x, y) => segAt(slice, y * k + h.oy / 2, x * k + h.ox / 2), d.rect); }
+          if (d.mode === 'cryo') {   // photo px (0.66 mm, fixed window) → CT 2 mm: (pa·0.33) + offset(level)
+            const Q = R.cryo, s = 0.33, P = SEG.m.photo || {};
+            if (axis === 'ax') { const z = d.z, oy = lerpTab(Q, z, 1), ox = lerpTab(Q, z, 2), W = Math.round(d.pw * s), H = Math.round(d.ph * s);
+              return segDraw(W, H, (x, y) => segAt(z, y + oy, x + ox), d.rect); }
+            // planes: plane px (0.99 mm) → source px (×3) → axial photo px → CT 2 mm
+            const CP = meta.cryoPlanes, toPa_x = vx => (vx * 3 - P.px0) / 2, toPa_y = vy => (P.py0 + P.hm - 1 - (P.srcH - vy * 3)) / 2;
+            const W = Math.round(d.iw / 3), H = Math.round(d.ih / 2), zs = y => CP.z0 + (y * 2) * (CP.z1 - CP.z0) / Math.max(1, d.ih - 1);
+            if (axis === 'cor') { const jj = toPa_y(d.at) * s; return segDraw(W, H, (x, y) => { const z = zs(y); return segAt(z, jj + lerpTab(Q, z, 1), toPa_x(x * 3) * s + lerpTab(Q, z, 2)); }, d.rect); }
+            const ii = toPa_x(d.at) * s; return segDraw(W, H, (x, y) => { const z = zs(y); return segAt(z, toPa_y(x * 3) * s + lerpTab(Q, z, 1), ii + lerpTab(Q, z, 2)); }, d.rect);
+          }
+        }
+        // ---- one view for every modality: everything is drawn in the CT's frame (mm), placed by its registration,
+        // and the coronal / sagittal position carries across (CT ↔ MRI ↔ cryosection) ----
+        function frameR(dp) {   // → {x, y, s}: canvas px of the frame's origin, canvas px per mm (zoom / pan included)
+          const f = meta.fresh, wmm = axis === 'sag' ? f.ny * f.px : f.nx * f.px, hmm = axis === 'ax' ? f.ny * f.px : (S1 - S0);
+          const LC = LCpx() * dp, W = cv.width - 2 * LC, H = cv.height - (TOPpx() + BOTpx()) * dp, s0 = Math.min(W / wmm, H / hmm);
+          const r = zr(cv, dp, LC + (W - wmm * s0) / 2, TOPpx() * dp + (H - hmm * s0) / 2, wmm * s0, hmm * s0);
+          return {x: r[0], y: r[1], s: r[2] / wmm};
+        }
+        const regReady = () => !!(SEG && SEG.m && SEG.m.reg && SEG.m.reg.cryo && SEG.m.reg.cryo.length && SEG.m.photo);
+        const cryoOff = z => [2 * lerpTab(SEG.m.reg.cryo, z, 1), 2 * lerpTab(SEG.m.reg.cryo, z, 2)];   // CT mm (row, col) of the photo origin
+        let canon = null;   // {row, col}: CT-crop mm of the coronal / sagittal plane, while switching modality
+        function toCanon(m) {
+          try {
+            if (m === 'ct' && meta) return {row: cpos * meta.fresh.px, col: spos * meta.fresh.px};
+            if (m === 'mri' && mriMeta) { const M = mriMeta; return {row: mriA * (M.na - 1) * M.da, col: sposF * (M.nx - 1) * M.dx}; }
+            if (m === 'cryo' && meta && meta.cryoPlanes && regReady()) { const CP = meta.cryoPlanes, P = SEG.m.photo, o = cryoOff(slice);
+              return {row: ((P.py0 + P.hm - 1 - P.srcH) + 3 * cposF * CP.h) * 0.33 + o[0], col: (3 * sposF * CP.w - P.px0) * 0.33 + o[1]}; }
+          } catch (x) {}
+          return null;
+        }
+        function fromCanon(m) {   // true once applied
+          if (!canon) return true;
+          try {
+            if (m === 'ct' && meta) { cpos = Math.round(canon.row / meta.fresh.px); spos = Math.round(canon.col / meta.fresh.px); posSet = true; return true; }
+            if (m === 'mri' && mriMeta) { const M = mriMeta; mriA = canon.row / ((M.na - 1) * M.da); sposF = canon.col / ((M.nx - 1) * M.dx); mriInit = true; return true; }
+            if (m === 'cryo' && meta && meta.cryoPlanes && regReady()) { const CP = meta.cryoPlanes, P = SEG.m.photo, o = cryoOff(slice);
+              cposF = (((canon.row - o[0]) / 0.33 - (P.py0 + P.hm - 1 - P.srcH)) / 3) / CP.h; sposF = (((canon.col - o[1]) / 0.33 + P.px0) / 3) / CP.w; return true; }
+          } catch (x) {}
+          return false;
+        }
+        // ---- open on the card's feature: its middle slice, the planes through it, zoomed to frame it
+        // (re-applied on modality / plane changes until you scroll, zoom or pan yourself) ----
+        let userNav = false;
+        function focusView() {
+          const F = window.__jkaCardMask; if (!CARDM || !F || userNav || !meta || !meta.fresh) return;
+          const b = F.box, PL = F.planes;
+          // each plane at the feature's widest cross-section: axial slice, coronal row, sagittal column
+          const ci = PL ? PL.sag.i : F.c[0], cj = PL ? PL.cor.j : F.c[1], cz = PL ? PL.ax.slice : F.c[2];
+          slice = Math.round(cz); try { panes[0].d = toY(slice); } catch (x) {} canon = {row: cj, col: ci}; cpos = Math.round(cj / meta.fresh.px); spos = Math.round(ci / meta.fresh.px); posSet = true;
+          try { if (mode === 'mri' && mriMeta) fromCanon('mri'); else if (mode === 'cryo') fromCanon('cryo'); } catch (x) {}
+          const r = view.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1);
+          if (r.width < 40 || r.height < 40) return;
+          cv.width = Math.max(1, Math.round(r.width * dp)); cv.height = Math.max(1, Math.round(r.height * dp));
+          VZ = 1; PXo = 0; PYo = 0;
+          const RF = frameR(dp);
+          // centre: the middle of the feature within the plane shown
+          const u = !PL ? (axis === 'sag' ? cj : ci) : axis === 'ax' ? PL.ax.i : axis === 'cor' ? PL.cor.i : PL.sag.j;
+          const v = !PL ? (axis === 'ax' ? cj : cz - S0) : axis === 'ax' ? PL.ax.j : (axis === 'cor' ? PL.cor.z : PL.sag.z) - S0;
+          const P1 = PL && PL[axis];   // zoom from the feature's extent within this plane (≥ 30 mm), ≈ 30 % of the view, ≤ 4×
+          const wmm = Math.max(30, P1 ? P1.w : axis === 'sag' ? b[3] - b[2] : b[1] - b[0]), hmm = Math.max(30, P1 ? P1.h : axis === 'ax' ? b[3] - b[2] : b[5] - b[4]);
+          const z = Math.max(1, Math.min(4, Math.min(cv.width * 0.3 / (wmm * RF.s), cv.height * 0.3 / (hmm * RF.s))));
+          const px = RF.x + u * RF.s, py = RF.y + v * RF.s, c0 = [cv.width / 2, cv.height / 2];
+          VZ = z; PXo = -(px - c0[0]) * z / dp; PYo = -(py - c0[1]) * z / dp;
+        }
+        function zoomView(k, mx, my) {   // k > 1 = in; (mx, my) client px to keep fixed (default: centre)
+          userNav = true;
+          const r = view.getBoundingClientRect(), c = [r.left + r.width / 2, r.top + r.height / 2];
+          const nz = Math.max(1, Math.min(8, VZ * k)); k = nz / VZ; if (k === 1) return;
+          const m = [mx == null ? c[0] : mx, my == null ? c[1] : my];
+          PXo = m[0] - c[0] - (m[0] - c[0] - PXo) * k; PYo = m[1] - c[1] - (m[1] - c[1] - PYo) * k; VZ = nz;
+          if (VZ === 1) { PXo = 0; PYo = 0; } paint(); }
+        const PLANE = {ax: 'axial', cor: 'coronal', sag: 'sagittal'};   // the simulated CT: one plane at a time, like the real CT
+        // the plane choice: a dropdown in the top-right corner ("Axial ▾" → Axial / Coronal / Sagittal)
+        wrap.querySelectorAll(':scope > .jka-axsel').forEach(el => el.remove());
+        const iselEl = document.createElement('div'); iselEl.className = 'jka-axsel'; iselEl.style.display = 'none';
+        const ddBtn = document.createElement('button'); ddBtn.className = 'jka-axdd'; iselEl.appendChild(ddBtn);
+        const ddMenu = document.createElement('div'); ddMenu.className = 'jka-axmenu'; ddMenu.style.display = 'none'; iselEl.appendChild(ddMenu);
+        ddBtn.addEventListener('pointerdown', ev => ev.stopPropagation());
+        ddBtn.onclick = ev => { ev.stopPropagation(); ddMenu.style.display = ddMenu.style.display === 'none' ? '' : 'none'; };
+        document.addEventListener('pointerdown', ev => { if (!iselEl.contains(ev.target)) ddMenu.style.display = 'none'; }, true);
+        const AXN = {ax: 'Axial', cor: 'Coronal', sag: 'Sagittal'};
+        const AXC = {ax: '#ffd36b', cor: '#7fd8ff', sag: '#ff8f8f'};   // axial yellow, coronal blue, sagittal red (as the planes)
+        const ddLabel = () => { ddBtn.innerHTML = AXN[axis] + ' <span>▾</span>'; ddBtn.style.setProperty('color', AXC[axis], 'important'); };
+        (window.matchMedia && (matchMedia('(hover: none)').matches || matchMedia('(max-width: 720px)').matches) ? box : wrap).appendChild(iselEl); const axBtns = [];   // phones: in the imaging window's bottom row
+        [['ax', 'Axial'], ['cor', 'Coronal'], ['sag', 'Sagittal']].forEach(([k, t2]) => {
+          const b = document.createElement('button'); b.className = 'jka-ctsb jka-axis' + (k === 'ax' ? ' on' : ''); b.textContent = t2;
+          b.style.setProperty('color', {ax: '#ffd36b', cor: '#7fd8ff', sag: '#ff8f8f'}[k], 'important');
+          b.style.display = 'none'; b.addEventListener('pointerdown', ev => ev.stopPropagation());
+          b.onclick = ev => { ev.stopPropagation(); axis = k; zreset(); userNav = false; focusView();   // a new plane: framed on the feature again if (window.__jkaCardImg) window.__jkaCardImg.ax = k; axBtns.forEach(([q, bb]) => bb.classList.toggle('on', q === k)); ddLabel(); ddMenu.style.display = 'none';
+            if (mode === 'sim') { solo(PLANE[k], true); syncMarks(); } else paint(); };
+          ddMenu.appendChild(b); axBtns.push([k, b]); });
+        { const K2 = window.__jkaCardImg; if (K2 && K2.ax && K2.ax !== 'ax' && K2.k === cfg.name + '|' + cfg.meshes) { axis = K2.ax; axBtns.forEach(([q, bb]) => bb.classList.toggle('on', q === axis)); } }
+        ddLabel();
+        const showAx = on => { iselEl.style.display = on ? '' : 'none'; if (!on) ddMenu.style.display = 'none'; axBtns.forEach(([, b]) => { b.style.display = ''; }); };
+        function fetchMeta() {
+          const C = window.__jkaReal || (window.__jkaReal = {});
+          if (!loading && C[PRE]) loading = C[PRE].then(o => { meta = o.meta; vol = o.vol;
+            if (meta.anchors && meta.anchors[ARM ? 'arm' : 'axial']) AN = meta.anchors[ARM ? 'arm' : 'axial'];
+            if (meta.fresh && meta.fresh.slices) { S0 = meta.fresh.slices[0]; S1 = meta.fresh.slices[meta.fresh.slices.length - 1]; } });
+          if (!loading) C[PRE] = (loading = fetch(PRE + '.json', {cache: 'no-cache'}).then(r => { if (!r.ok) throw r.status; return r.json(); }).then(m => {
+            // phones: the half-resolution CT (2 mm; ~35 MB unpacked instead of ~280 MB, which iOS killed the page over)
+            if (m.fresh2 && window.matchMedia && (matchMedia('(hover: none)').matches || matchMedia('(max-width: 720px)').matches)) m.fresh = m.fresh2;
+            meta = m;
+            if (m.anchors && m.anchors[ARM ? 'arm' : 'axial']) AN = m.anchors[ARM ? 'arm' : 'axial'];
+            if (m.fresh && m.fresh.slices) { S0 = m.fresh.slices[0]; S1 = m.fresh.slices[m.fresh.slices.length - 1]; }
+            if (typeof DecompressionStream === 'undefined') return;
+            return fetch(PRE + '_' + m.fresh.file).then(r => { if (!r.ok) throw r.status;
+              return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then(b => { vol = new Uint8Array(b); }); })
+            .then(() => ({meta, vol})));
+          if (loading && C[PRE] === loading) loading = loading.then(() => {});
+          return loading;
+        }
+        function setMode(k) {
+          { const c0 = (mode === 'ct' || mode === 'mri' || mode === 'cryo') ? toCanon(mode) : null; if (c0) canon = c0; }
+          const keepView = (mode === 'ct' || mode === 'mri' || mode === 'cryo') && (k === 'ct' || k === 'mri' || k === 'cryo');
+          wrap.classList.toggle('jka-cadmode', k === 'cad'); foot.style.setProperty('display', k === 'cad' ? 'none' : '', k === 'cad' ? 'important' : ''); mode = k; realMode = k; if (!keepView) zreset(); else if (img) img.style.transform = '';
+          if (!keepView) userNav = false;   // from a view without the shared frame (X-ray, cadaver, simulated): frame the feature
+          if (!userNav && CARDM) { zreset(); focusView(); } if (window.__jkaCardImg) window.__jkaCardImg.m = k;
+          // exactly one view at a time: Simulated panes, Real CT canvas or Cryosection photo   // (cadaver: no NLM caption / credit)
+          const sim = k === 'sim';
+          { const ab = view.querySelector('.jka-cadall'); if (ab) ab.style.display = k === 'cad' ? '' : 'none'; }
+          view.style.display = sim ? 'none' : ''; head.style.display = sim ? '' : 'none'; foot.style.setProperty('display', sim || k === 'cad' ? 'none' : '', sim || k === 'cad' ? 'important' : ''); placeFoot();
+          showAx(k === 'ct' || k === 'sim' || k === 'mri' || (k === 'cryo' && !!(meta && meta.cryoPlanes)));
+          seqBox.style.display = k === 'mri' ? '' : 'none';
+          if (k === 'mri' && keepView) mriFirst = false;   // switched from CT / cryo: keep that plane
+          if (k === 'mri' && mriFirst && !keepView && !(window.__jkaCardImg && window.__jkaCardImg.ax && window.__jkaCardImg.ax !== 'ax')) { mriFirst = false; const b = axBtns.find(([q]) => q === 'cor'); if (b && axis !== 'cor') { axis = 'cor';
+            axBtns.forEach(([q, bb]) => bb.classList.toggle('on', q === 'cor')); ddLabel(); if (!userNav && CARDM) { zreset(); focusView(); } } }   // MRI opens coronal (its native plane) — re-framed on the feature
+          if (k === 'cryo' && !(meta && meta.cryoPlanes)) fetchMeta().then(() => showAx(mode === 'cryo' && !!meta.cryoPlanes)).catch(() => {});
+          panes.forEach(pn => { pn.el.style.visibility = sim ? '' : 'hidden'; });
+          cv.style.display = k === 'ct' || k === 'mri' ? '' : 'none'; img.style.display = k === 'cryo' ? '' : 'none';
+          if (k !== 'cryo') img.removeAttribute('src');
+          ov.width = 1;
+          if (k === 'sim') { solo(PLANE[axis], true); syncMarks(); return; }
+          note.textContent = 'Courtesy of the U.S. National Library of Medicine (Visible Human Project). Processed for study use; may not reflect the most current data available from NLM.';
+          if (mini) mini.style.display = k === 'cad' ? 'none' : '';   // cadaver photos: no 3D preview
+          if (k === 'cad') { showAx(false); img.style.display = 'none'; cv.style.display = '';
+            ['left', 'top', 'width', 'height', 'right', 'bottom', 'object-fit'].forEach(q => img.style.removeProperty(q));   // undo the cryo placement: the photo fits the view again
+            paintCad(); return; }
+          cap.textContent = 'Loading…';
+          fetchMeta().then(() => { slice = Math.max(S0, Math.min(S1, toSlice(panes[0].d)));
+            if (!posSet && meta.fresh) { posSet = true; cpos = Math.round(meta.fresh.ny * 0.5);
+              const trunk = /trunk/.test(String(cfg.model || ''));   // sagittal: midline for the trunk, through the limb otherwise
+              spos = Math.round(meta.fresh.nx * (trunk ? 0.5 : left ? 0.66 : 0.34)); sposF = trunk ? 0.5 : left ? 0.66 : 0.34; }
+            if (!userNav && CARDM) focusView();   // the card's feature wins over the height-table guess
+            if (mode === 'mri') return loadMRI().then(paint); paint(); }).catch(() => { cap.textContent = 'Visible Human images not installed — run Tools → Janki: Set up 3D anatomy.'; });
+        }
+        // ---- MRI (Visible Human female: T1 / T2 / PD, stitched from her coronal blocks) ----
+        // _jk3d_vhf_mri.json + _jk3d_vhf_mri_<SEQ>.bin.gz: [A (front→back index, da mm), z (dz mm from z0), x (dx mm)]
+        let mriMeta = null, mriSeq = 'T1', mriA = 0.5, mriInit = false, mriFirst = true;
+        try { mriSeq = localStorage.getItem('jka-mriseq') || 'T1'; } catch (x) {}
+        const MC = window.__jkaMRI || (window.__jkaMRI = {});
+        function loadMRI() {
+          const key = mriSeq;
+          if (!MC.meta) MC.meta = fetch(PRE + '_mri.json', {cache: 'no-cache'}).then(r => { if (!r.ok) throw r.status; return r.json(); });
+          return MC.meta.then(m => { mriMeta = m;
+            if (!MC[key]) MC[key] = fetch(PRE + '_' + m.seqs[key].replace(/^mri_/, 'mri_')).then(r => { if (!r.ok) throw r.status;
+              return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then(b => (MC['__' + key] = new Uint8Array(b)));
+            return MC[key]; });
+        }
+        // the sequence switch (T1 · T2 · PD), left of the plane dropdown
+        const seqBox = document.createElement('div'); seqBox.className = 'jka-seqsel'; seqBox.style.display = 'none';
+        const seqBtns = ['T1', 'T2', 'PD'].map(q => { const b = document.createElement('button'); b.className = 'jka-seqb' + (q === mriSeq ? ' on' : ''); b.textContent = q;
+          b.addEventListener('pointerdown', ev => ev.stopPropagation());
+          b.onclick = ev => { ev.stopPropagation(); mriSeq = q; try { localStorage.setItem('jka-mriseq', q); } catch (x) {}
+            seqBtns.forEach(o => o.classList.toggle('on', o.textContent === q)); cap.textContent = 'Loading ' + q + '…'; loadMRI().then(paint).catch(() => {}); };
+          seqBox.appendChild(b); return b; });
+        iselEl.insertBefore(seqBox, iselEl.firstChild);
+        // native axial head MRI (0.86 mm, 33 slices per sequence): used for axial views within its levels
+        function headLoad() {
+          if (!MC.head) MC.head = fetch(PRE + '_mrihead.json', {cache: 'no-cache'}).then(r => { if (!r.ok) throw r.status; return r.json(); }).catch(() => null);
+          return MC.head.then(h => { if (!h || !h.seqs[mriSeq]) return null; const k = 'head:' + mriSeq;
+            if (!MC[k]) MC[k] = fetch(PRE + '_' + h.seqs[mriSeq].file).then(r => { if (!r.ok) throw r.status;
+              return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then(b => new Uint8Array(b)).catch(() => null);
+            return MC[k].then(v => v ? {h, v, lv: h.seqs[mriSeq].levels} : null); });
+        }
+        function paintHead(H) {   // true if it drew
+          if (!H || axis !== 'ax') return false;
+          const lv = H.lv, lo = Math.min(...lv), hi = Math.max(...lv); if (slice < lo - 3 || slice > hi + 3) return false;
+          let k = 0; lv.forEach((z, i) => { if (Math.abs(z - slice) < Math.abs(lv[k] - slice)) k = i; });
+          const n = H.h.n, px = H.h.px, t = document.createElement('canvas'); t.width = t.height = n;
+          const g = t.getContext('2d'), id = g.createImageData(n, n), off = k * n * n;
+          for (let i = 0; i < n * n; i++) { const q = H.v[off + i]; id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = q; id.data[i * 4 + 3] = 255; }
+          g.putImageData(id, 0, 0);
+          const r = view.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1);
+          cv.width = Math.max(1, Math.round(r.width * dp)); cv.height = Math.max(1, Math.round(r.height * dp));
+          const x = cv.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height);
+          const LC = LCpx() * dp, W = cv.width - 2 * LC, H2 = cv.height - (TOPpx() + BOTpx()) * dp, s = Math.min(W / n, H2 / n);
+          const RF = meta && meta.fresh ? frameR(dp) : null;
+          const rect = RF ? [RF.x + H.h.ox * RF.s, RF.y + H.h.oy * RF.s, n * px * RF.s, n * px * RF.s] : zr(cv, dp, LC + (W - n * s) / 2, TOPpx() * dp + (H2 - n * s) / 2, n * s, n * s);
+          x.imageSmoothingQuality = 'high'; x.drawImage(t, ...rect);
+          texPlane('axial', t, n * px, n * px, placeAxial, true, false);
+          segPaint({mode: 'mrihead', rect, h: H.h});
+          cap.textContent = 'MRI · ' + mriSeq + ' · level ' + Math.round(lv[k]) + ' · native axial head scan (0.86 mm) · viewed from below, anterior up, patient\'s right on the left';
+          setTimeout(volSync, 0); return true;
+        }
+        function paintMRI() {
+          const M = mriMeta, P = MC[mriSeq]; if (!M || !P) return;
+          if (axis === 'ax') { const want = slice; headLoad().then(H => { if (mode !== 'mri' || axis !== 'ax' || slice !== want) return;
+            if (!paintHead(H)) paintMRIvol(); }); return; }
+          paintMRIvol();
+        }
+        function paintMRIvol() {
+          const M = mriMeta, P = MC[mriSeq]; if (!M || !P) return;
+          P.then(V => { if (mode !== 'mri') return;
+            const NA = M.na, NZ = M.nz, NX = M.nx, N1 = NZ * NX;
+            if (!MC.bestA) { let bi = 0, bn = -1;   // open on the depth with the most body in it
+              for (let a = 0; a < NA; a += 1) { let n = 0; for (let i = a * N1; i < (a + 1) * N1; i += 7) if (V[i] > 30) n++; if (n > bn) { bn = n; bi = a; } }
+              MC.bestA = 1 - bi / (NA - 1); }
+            if (!mriInit) { mriInit = true; mriA = MC.bestA; }
+            const zi = Math.max(0, Math.min(NZ - 1, Math.round((slice - M.z0) / M.dz)));
+            let tw, th, px, wmm, hmm;
+            mriA = Math.max(0, Math.min(1, mriA)); sposF = Math.max(0, Math.min(1, sposF));
+            const ai = Math.round((1 - mriA) * (NA - 1));   // mriA: 0 = front… stored A runs back → front
+            const xi = Math.round(sposF * (NX - 1));
+            if (axis === 'cor') { tw = NX; th = NZ; px = (i, j) => V[ai * N1 + j * NX + i]; wmm = NX * M.dx; hmm = vSpan(); }
+            else if (axis === 'sag') { tw = NA; th = NZ; px = (i, j) => V[(NA - 1 - i) * N1 + j * NX + xi]; wmm = NA * M.da; hmm = vSpan(); }   // anterior on the left
+            else { tw = NX; th = NA; px = (i, j) => V[(NA - 1 - j) * N1 + zi * NX + i]; wmm = NX * M.dx; hmm = NA * M.da; }   // anterior up
+            const t = document.createElement('canvas'); t.width = tw; t.height = th;
+            const g = t.getContext('2d'), id = g.createImageData(tw, th);
+            for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { const q = px(i, j), o = (j * tw + i) * 4; id.data[o] = id.data[o + 1] = id.data[o + 2] = q; id.data[o + 3] = 255; }
+            g.putImageData(id, 0, 0);
+            const r = view.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1);
+            cv.width = Math.max(1, Math.round(r.width * dp)); cv.height = Math.max(1, Math.round(r.height * dp));
+            const x = cv.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height);
+            const LC = LCpx() * dp, W = cv.width - 2 * LC, H = cv.height - (TOPpx() + BOTpx()) * dp;
+            const sx = axis === 'sag' ? M.da : M.dx, sy = axis === 'ax' ? M.da : M.dz;   // mm per pixel, across / down
+            const s = Math.min(W / (tw * sx), H / (th * sy));
+            x.imageSmoothingQuality = 'high';
+            const RF = meta && meta.fresh ? frameR(dp) : null;
+            const rectM = RF ? [RF.x, RF.y + (axis === 'ax' ? 0 : (M.z0 - S0) * RF.s), tw * sx * RF.s, th * sy * RF.s]
+              : zr(cv, dp, LC + (W - tw * sx * s) / 2, TOPpx() * dp + (H - th * sy * s) / 2, tw * sx * s, th * sy * s);
+            x.drawImage(t, ...rectM);
+            segPaint({mode: 'mri', rect: rectM, z: M.z0 + zi * M.dz, ai, xi});
+            const sagFlip = (marks && marks.sagittal) ? marks.sagittal.getWorldDirection(new THREE.Vector3()).x < 0 : false;
+            if (axis === 'ax') texPlane('axial', t, wmm, hmm, placeAxial, true, false);
+            else if (axis === 'cor') texPlane('coronal', t, wmm, hmm, placeCor((mriA - 0.5) * NA * M.da), false, false);
+            else texPlane('sagittal', t, wmm, hmm, placeSag((xi - NX / 2) * M.dx), false, sagFlip);
+            const lvl = Math.round(M.z0 + zi * M.dz); setTimeout(volSync, 0);
+            cap.textContent = 'MRI · ' + mriSeq + ' · ' + (axis === 'ax' ? 'level ' + lvl + ' · viewed from below, anterior up, patient\'s right on the left (reconstructed, registered to the CT)'
+              : axis === 'cor' ? 'coronal, viewed from the front, patient\'s right on the left'
+              : 'sagittal, viewed from the patient\'s right, anterior on the left (reconstructed)');
+          });
+        }
+        const near = (arr, n) => arr.reduce((b, x) => Math.abs(x - n) < Math.abs(b - n) ? x : b, arr[0]);
+        marksSync = () => syncMarks();
+        // the 3D inset shows the plane you're viewing. Real CT / cryosection: that plane carries the image
+        // itself (life-size, black see-through); simulated CT: the plain coloured plane
+        const KEY = {ax: 'axial', cor: 'coronal', sag: 'sagittal'};
+        function syncMarks() {
+          try { Object.entries(marks).forEach(([k, m]) => { m.visible = KEY[axis] === k; });
+            const A = marks.axial, n0 = panes[0].n; if (A) A.position.copy(c.clone().addScaledVector(n0, panes[0].d - n0.dot(c)));
+            if (mode === 'sim') Object.keys(marks).forEach(k => texPlane(k, null));
+            dirty = true; } catch (x) {}
+        }
+        const texC = {};
+        // src: canvas / image; wmm × hmm: its size in mm; where(m): places the plane; flipV: image top → local −y
+        // (axial: anterior is +z, the plane's local −y); flipU: mirror left/right
+        function texPlane(k, src, wmm, hmm, where, flipV, flipU) {
+          const A = marks && marks[k]; if (!A) return;
+          const fill = A.material, edge = A.children[0];
+          if (!src) { if (fill.map) { fill.map = null; fill.opacity = 0.4; fill.color.set(COL[k]); fill.alphaTest = 0; fill.needsUpdate = true; }
+            A.scale.set(1, 1, 1); if (edge) edge.visible = true; dirty = true; return; }
+          const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height; if (!w || !h) return;
+          const T = texC[k] || (texC[k] = {cv: document.createElement('canvas'), t: null});
+          const sc = Math.min(1, 512 / Math.max(w, h)), W2 = Math.max(1, Math.round(w * sc)), H2 = Math.max(1, Math.round(h * sc));
+          T.cv.width = W2; T.cv.height = H2; const g = T.cv.getContext('2d'); g.clearRect(0, 0, W2, H2); g.drawImage(src, 0, 0, W2, H2);
+          const id = g.getImageData(0, 0, W2, H2), D = id.data;
+          for (let i = 0; i < D.length; i += 4) { const l = (D[i] + D[i + 1] + D[i + 2]) / 3; D[i + 3] = l < 14 ? 0 : l < 40 ? (l - 14) * 9.8 : 255; }
+          g.putImageData(id, 0, 0);
+          if (!T.t) { T.t = new THREE.CanvasTexture(T.cv); T.t.wrapS = T.t.wrapT = THREE.RepeatWrapping; } else T.t.image = T.cv;
+          T.t.repeat.set(flipU ? -1 : 1, flipV ? -1 : 1); T.t.offset.set(flipU ? 1 : 0, flipV ? 1 : 0); T.t.needsUpdate = true;
+          fill.map = T.t; fill.color.set(0xffffff); fill.opacity = 0.95; fill.alphaTest = 0.02; fill.needsUpdate = true;
+          A.scale.set(wmm / 1000 / 0.34, hmm / 1000 / 0.34, 1); where(A);
+          if (edge) edge.visible = false; dirty = true;
+        }
+        // the scans are whole-body and centred on the midline (x = 0) and on the target's depth (c.z);
+        // head-to-toe they span the model heights of their first and last slices
+        const yTop = () => toY(S0), yBot = () => toY(S1);
+        function placeAxial(A) { A.position.set(0, c.y + (panes[0].d - panes[0].n.dot(c)), c.z); }
+        function placeCor(zmm) { return A => { A.position.set(0, (yTop() + yBot()) / 2, c.z - zmm / 1000); }; }
+        function placeSag(xmm) { return A => { A.position.set(xmm / 1000, (yTop() + yBot()) / 2, c.z); }; }
+        const vSpan = () => (yTop() - yBot()) * 1000;   // mm, head to toe in the model
+        function paint() {
+          if (mode === 'cad') { paintCad(); return; }   // (zoom / pan / resize)
+          if (canon && fromCanon(mode)) canon = null;
+          syncMarks(); try { setTimeout(volSync, 0); } catch (x) {}
+          if (!meta || mode === 'sim') return;
+          if (mode === 'mri') { if (!mriMeta || !MC[mriSeq]) { loadMRI().then(paint).catch(() => { cap.textContent = 'MRI not installed — run Tools → Janki: Set up 3D anatomy (Real — High).'; }); return; } paintMRI(); return; }
+          const orient = 'viewed from below, anterior up, patient\'s right on the left';
+          if (mode === 'cryo' && PRE === '_jk3d_vhf' && !SEG) { segLoad().then(() => { if (mode === 'cryo') paint(); }).catch(() => {}); }
+          if (mode === 'cryo') {
+            const CP = meta.cryoPlanes;
+            if (axis === 'ax' || !CP) {
+              cv.style.display = 'none'; img.style.display = '';
+              const n = near(meta.cryo, slice), want = PRE + '_c' + n + '.jpg';
+              const place = () => {   // registered: the photo goes where its anatomy is in the CT frame (same place as in CT / MRI)
+                if (!regReady() || !img.naturalWidth) { zimg(); ['left', 'top', 'width', 'height'].forEach(k => img.style.removeProperty(k)); return; }
+                const vr = view.getBoundingClientRect(), dp2 = Math.min(2, window.devicePixelRatio || 1);
+                cv.width = Math.max(1, Math.round(vr.width * dp2)); cv.height = Math.max(1, Math.round(vr.height * dp2));
+                const RF = frameR(dp2), o = cryoOff(n), px2 = 0.66;
+                img.style.transform = ''; img.style.setProperty('object-fit', 'fill', 'important');
+                [['left', (RF.x + o[1] * RF.s) / dp2], ['top', (RF.y + o[0] * RF.s) / dp2], ['width', img.naturalWidth * px2 * RF.s / dp2], ['height', img.naturalHeight * px2 * RF.s / dp2]]
+                  .forEach(([k, v]) => img.style.setProperty(k, v + 'px', 'important'));
+                img.style.setProperty('right', 'auto', 'important'); img.style.setProperty('bottom', 'auto', 'important');
+              };
+              const ax3 = () => { place(); texPlane('axial', img, img.naturalWidth * 0.66, img.naturalHeight * 0.66, placeAxial, true, false); volFace(img);
+                const vr = view.getBoundingClientRect(), ir = img.getBoundingClientRect(), dp2 = Math.min(2, window.devicePixelRatio || 1);
+                const k = Math.min(ir.width / img.naturalWidth, ir.height / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+                segPaint({mode: 'cryo', z: n, pw: img.naturalWidth, ph: img.naturalHeight,
+                  rect: [(ir.left - vr.left + (ir.width - w) / 2) * dp2, (ir.top - vr.top + (ir.height - h) / 2) * dp2, w * dp2, h * dp2]}); };
+              if (img.getAttribute('src') !== want) { img.onload = () => { if (mode === 'cryo' && axis === 'ax') ax3(); }; img.src = want; }
+              else if (img.complete) ax3();
+              cap.textContent = 'Cryosection · slice ' + n + ' · ' + orient;
+              return;
+            }
+            // coronal / sagittal: precomputed planes through the 1 mm photo stack (every CP.step mm)
+            img.style.display = 'none'; cv.style.display = '';
+            const cor = axis === 'cor', list = cor ? CP.cor : CP.sag, span = cor ? CP.h : CP.w;
+            if (cor) cposF = Math.max(0, Math.min(1, cposF)); else sposF = Math.max(0, Math.min(1, sposF));
+            const at = near(list, (cor ? cposF : sposF) * span), src = PRE + (cor ? '_cor' : '_sag') + at + '.jpg';
+            const draw2 = im => {
+              const r = view.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1);
+              cv.width = Math.max(1, Math.round(r.width * dp)); cv.height = Math.max(1, Math.round(r.height * dp));
+              const x = cv.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height);
+              const LC = LCpx() * dp, W = cv.width - 2 * LC, H = cv.height - (TOPpx() + BOTpx()) * dp, s2 = Math.min(W / im.width, H / im.height);
+              let [ox, oy, dw, dh] = zr(cv, dp, LC + (W - im.width * s2) / 2, TOPpx() * dp + (H - im.height * s2) / 2, im.width * s2, im.height * s2);
+              if (regReady()) {   // registered: columns at 0.99 mm from the photo frame's origin (+ this level's offset), rows 1 mm from z0
+                const RF = frameR(dp), P = SEG.m.photo, o = cryoOff(slice);
+                const x0 = cor ? -P.px0 * 0.33 + o[1] : (P.py0 + P.hm - 1 - P.srcH) * 0.33 + o[0];
+                ox = RF.x + x0 * RF.s; oy = RF.y + (CP.z0 - S0) * RF.s; dw = im.width * 0.99 * RF.s; dh = im.height * RF.s; }
+              x.imageSmoothingQuality = 'high'; x.drawImage(im, ox, oy, dw, dh);
+              segPaint({mode: 'cryo', rect: [ox, oy, dw, dh], at, iw: im.width, ih: im.height});
+              const yl = oy + (slice - CP.z0) / Math.max(1, CP.z1 - CP.z0) * im.height * s2;
+              VR.planeImg = im; volFace(im);
+              const P = CP.px, sagFlip = (marks && marks.sagittal) ? marks.sagittal.getWorldDirection(new THREE.Vector3()).x < 0 : false;
+              if (cor) texPlane('coronal', im, im.width * P, vSpan(), placeCor((at - CP.h / 2) * P), false, false);
+              else texPlane('sagittal', im, im.width * P, vSpan(), placeSag((at - CP.w / 2) * P), false, sagFlip); };
+            const C2 = window.__jkaPlaneImg || (window.__jkaPlaneImg = {});
+            if (C2[src] && C2[src].complete) draw2(C2[src]);
+            else { const im = C2[src] = new Image(); im.onload = () => { if (mode === 'cryo' && axis !== 'ax') draw2(im); }; im.src = src; }
+            cap.textContent = 'Cryosection · ' + (cor ? 'coronal, viewed from the front, patient\'s right on the left'
+              : 'sagittal, viewed from the patient\'s right, anterior on the left') + '';
+            return;
+          }
+          if (!vol) { cap.textContent = 'This device can\'t unpack the CT (needs a newer system).'; return; }
+          const f = meta.fresh, k = f.slices.indexOf(near(f.slices, slice)), N = f.nx * f.ny, off = k * N;
+          const c0 = 1040 - 200, w = 400;   // soft-tissue window on the stored 8-bit scale
+          const r = view.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1);
+          cv.width = Math.max(1, Math.round(r.width * dp)); cv.height = Math.max(1, Math.round(r.height * dp));
+          const L = new Uint8Array(256);
+          for (let i = 0; i < 256; i++) { const raw = f.lo + i / 255 * (f.hi - f.lo); L[i] = Math.max(0, Math.min(255, (raw - c0) / w * 255)); }
+          // axial: one stored slice. Coronal / sagittal: reconstructed from the stack, 1 row per f.px mm
+          // of height (each row from the nearest slice — the male set's 3–5 mm slices show as steps)
+          let tw, th, px;
+          if (axis === 'ax') { tw = f.nx; th = f.ny; px = (i, j) => vol[off + j * f.nx + i]; }
+          else {
+            const rows = Math.max(1, Math.round((S1 - S0) / f.px)), zi = new Int32Array(rows); let q = 0;
+            for (let j = 0; j < rows; j++) { const z = S0 + j * f.px; while (q < f.slices.length - 1 && Math.abs(f.slices[q + 1] - z) <= Math.abs(f.slices[q] - z)) q++; zi[j] = q; }
+            if (axis === 'cor') { cpos = Math.max(0, Math.min(f.ny - 1, cpos)); tw = f.nx; th = rows; px = (i, j) => vol[zi[j] * N + cpos * f.nx + i]; }
+            else { spos = Math.max(0, Math.min(f.nx - 1, spos)); tw = f.ny; th = rows; px = (i, j) => vol[zi[j] * N + i * f.nx + spos]; }
+          }
+          const t = document.createElement('canvas'); t.width = tw; t.height = th;
+          const g = t.getContext('2d'), id = g.createImageData(tw, th);
+          for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { const q = L[px(i, j)], o = (j * tw + i) * 4; id.data[o] = id.data[o + 1] = id.data[o + 2] = q; id.data[o + 3] = 255; }
+          g.putImageData(id, 0, 0);
+          const x = cv.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height);
+          const LC = LCpx() * dp, W = cv.width - 2 * LC, H = cv.height - (TOPpx() + BOTpx()) * dp;   // centred: equal margins either side (buttons on the left)
+          const s = Math.min(W / tw, H / th);
+          x.imageSmoothingQuality = 'high';
+          const RF = frameR(dp), f2 = meta.fresh, rectCT = [RF.x, RF.y, (axis === 'sag' ? f2.ny : f2.nx) * f2.px * RF.s, (axis === 'ax' ? f2.ny * f2.px : (S1 - S0)) * RF.s];
+          x.drawImage(t, ...rectCT);
+          segPaint({mode: 'ct', rect: rectCT, th});
+          // the 3D inset: this image on its plane
+          const sagFlip = (marks && marks.sagittal) ? marks.sagittal.getWorldDirection(new THREE.Vector3()).x < 0 : false;
+          if (axis === 'ax') texPlane('axial', t, f.nx * f.px, f.ny * f.px, placeAxial, true, false);
+          else if (axis === 'cor') texPlane('coronal', t, f.nx * f.px, vSpan(), placeCor((cpos - f.ny / 2) * f.px), false, false);
+          else texPlane('sagittal', t, f.ny * f.px, vSpan(), placeSag((spos - f.nx / 2) * f.px), false, sagFlip);
+          cap.textContent = axis === 'ax' ? 'CT · slice ' + f.slices[k] + ' · ' + orient
+            : axis === 'cor' ? 'CT · coronal reconstruction · viewed from the front, patient\'s right on the left'
+            : 'CT · sagittal reconstruction · viewed from the patient\'s right, anterior on the left';
+        }
+        // scroll / arrow keys move through the real images; the simulated slice follows
+        // scrolling: every view moves at the same speed through the body — 2 mm per step — and a
+        // trackpad's many small wheel events are summed (one step per ~20 units) instead of each one counting
+        const MM = 2;
+        // ---- BlueLink cadaver photos (imported locally): front = every label covered; back = the asked label revealed + outlined ----
+        let cadI = 0;
+        function paintCad() {   // the photo and its label masks drawn on one canvas, fitted inside the window (one geometry: always aligned)
+          let C = root.__cad || []; if (!C.length && root.__cadRead) C = root.__cad = root.__cadRead();
+          if (!C.length) { setTimeout(() => { if (mode === 'cad' && root.isConnected) paintCad(); }, 150); return; }
+          cadI = (cadI % C.length + C.length) % C.length; const c = C[cadI];
+          img.style.display = 'none'; cv.style.display = '';
+          const IC = window.__jkaCadImg || (window.__jkaCadImg = {});
+          const draw = im => {
+            if (mode !== 'cad') return;
+            const vr = view.getBoundingClientRect(), dp = Math.min(2, window.devicePixelRatio || 1);
+            cv.width = Math.max(1, Math.round(vr.width * dp)); cv.height = Math.max(1, Math.round(vr.height * dp));
+            ov.width = cv.width; ov.height = cv.height; ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
+            const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+            const LC = (PHONE() ? 6 : 12) * dp, W0 = cv.width - 2 * LC, H0 = cv.height - (TOPpx() + BOTpx()) * dp, k = Math.min(W0 / im.width, H0 / im.height);   // no layer chips here: narrow margins
+            const [ox, oy, W, H] = zr(cv, dp, LC + (W0 - im.width * k) / 2, TOPpx() * dp + (H0 - im.height * k) / 2, im.width * k, im.height * k);
+            g.imageSmoothingQuality = 'high'; g.drawImage(im, ox, oy, W, H);
+            const boxes = c.all.length ? c.all : [c.b], same = r => Math.abs(r[0] - c.b[0]) < 0.004 && Math.abs(r[1] - c.b[1]) < 0.004;
+            const R = r => [Math.floor(ox + r[0] * W) - 1, Math.floor(oy + r[1] * H) - 1, Math.ceil(r[2] * W) + 2, Math.ceil(r[3] * H) + 2];
+            if (!cadAllGet()) boxes.forEach(r => { if (same(r)) return; g.fillStyle = '#1c1e24'; g.fillRect(...R(r)); });   // other labels: fully covered (unless "all terms")
+            if (!back) { g.fillStyle = '#35c8ff'; g.fillRect(...R(c.b));   // the asked label: blue
+              g.fillStyle = '#06202c'; g.font = '600 ' + (14 * dp) + 'px -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+              g.fillText('?', ox + (c.b[0] + c.b[2] / 2) * W, oy + (c.b[1] + c.b[3] / 2) * H); }
+            else { g.strokeStyle = '#35c8ff'; g.lineWidth = 2.5 * dp; g.strokeRect(...R(c.b)); }
+          };
+          const im0 = IC[c.src];
+          if (im0 && im0.complete && im0.naturalWidth) draw(im0);
+          else { const im = IC[c.src] = new Image(); im.onload = () => { if (C[cadI] === c) draw(im); }; im.src = c.src; }
+          let tag = view.querySelector('.jka-cadtag'); if (!tag) { tag = document.createElement('div'); tag.className = 'jka-cadtag'; view.appendChild(tag); }
+          if (!view.querySelector('.jka-cadall')) cadAllBtn(view, () => { if (mode === 'cad') paintCad(); });
+          view.querySelector('.jka-cadall').style.display = '';
+          tag.textContent = 'Cadaver photo ' + (cadI + 1) + ' of ' + C.length;   // top-left of the panel; the photos carry their own credit
+        }
+        function step(n) {
+          userNav = true;
+          if (mode === 'cad') { cadI += n > 0 ? 1 : -1; paintCad(); return; }
+          const mm = n * MM;
+          if (axis !== 'ax' && mode === 'mri' && mriMeta) { if (axis === 'cor') mriA += mm / (mriMeta.na * mriMeta.da); else sposF += mm / (mriMeta.nx * mriMeta.dx); }
+          else if (axis !== 'ax' && mode === 'ct' && meta) { const d = mm / meta.fresh.px; if (axis === 'cor') cpos += d; else spos += d; }
+          else if (axis !== 'ax' && mode === 'cryo' && meta && meta.cryoPlanes) { const CP = meta.cryoPlanes;
+            if (axis === 'cor') cposF += mm / (CP.h * CP.px); else sposF += mm / (CP.w * CP.px); }
+          else { slice = Math.max(S0, Math.min(S1, slice + mm)); panes[0].d = toY(slice); }
+          paint();
+        }
+        let wacc = 0;
+        view.addEventListener('wheel', ev => { ev.preventDefault(); ev.stopPropagation();
+          if (ev.shiftKey) {   // shift + scroll: zoom (macOS turns shift+wheel into a horizontal scroll)
+            const d = (ev.deltaY || ev.deltaX) * (ev.deltaMode === 1 ? 30 : 1); zoomView(Math.exp(-d * 0.002), ev.clientX, ev.clientY); return; }
+          wacc += ev.deltaMode === 1 ? ev.deltaY * 30 : ev.deltaY;
+          if (mode === 'cad') { if (Math.abs(wacc) < 60) return; const n0 = Math.sign(wacc); wacc = 0; step(n0); return; }
+          const n = Math.trunc(wacc / 20); if (!n) return; wacc -= n * 20; step(n); }, {passive: false});
+        let dragY = null;   // touch / mouse: drag up or down to move through the slices (one step per 6 px)
+        // phones: pinch zooms the scan (about the fingers' midpoint) and moving both fingers pans it; one finger still scrolls slices
+        let pinchS = null;
+        const tdist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY), tmid = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+        view.addEventListener('touchstart', ev => { if (ev.touches.length === 2) { ev.preventDefault(); ev.stopPropagation(); dragY = null;
+          pinchS = {d: tdist(ev.touches), m: tmid(ev.touches)}; } }, {passive: false});
+        view.addEventListener('touchmove', ev => { if (!pinchS || ev.touches.length < 2) return; ev.preventDefault(); ev.stopPropagation(); dragY = null;
+          const d = tdist(ev.touches), m = tmid(ev.touches);
+          userNav = true; PXo += m[0] - pinchS.m[0]; PYo += m[1] - pinchS.m[1];          // pan with the fingers
+          const vz0 = VZ; zoomView(d / Math.max(1, pinchS.d), m[0], m[1]); if (VZ === vz0) paint();   // zoom about them; a pure pan repaints too
+          pinchS = {d, m}; }, {passive: false});
+        view.addEventListener('touchend', ev => { if (ev.touches.length < 2) { if (pinchS) { ev.preventDefault(); ev.stopPropagation(); } pinchS = null; dragY = null; } }, {passive: false});
+        let panD = null;   // shift + drag (or right / middle drag): pan the image
+        view.addEventListener('contextmenu', ev => ev.preventDefault());
+        view.addEventListener('pointerdown', ev => { ev.stopPropagation(); try { view.setPointerCapture(ev.pointerId); } catch (x) {}
+          if (ev.shiftKey || ev.button === 1 || ev.button === 2) { panD = {x: ev.clientX, y: ev.clientY}; view.style.cursor = 'grabbing'; return; }
+          dragY = ev.clientY; });
+        view.addEventListener('pointermove', ev => {
+          if (panD) { userNav = true; PXo += ev.clientX - panD.x; PYo += ev.clientY - panD.y; panD = {x: ev.clientX, y: ev.clientY}; paint(); return; }
+          if (dragY == null || pinchS) return; const n = Math.trunc((ev.clientY - dragY) / 6);
+          if (!n) return; dragY += n * 6; step(n); });
+        view.addEventListener('pointerup', () => { dragY = null; panD = null; view.style.cursor = ''; });
+        view.addEventListener('pointercancel', () => { dragY = null; panD = null; view.style.cursor = ''; });
+        // zoom buttons: bottom left (above Exit imaging), shown while hovering the scan
+        { const zb = document.createElement('div'); zb.className = 'jka-scanzoom';
+          const ZI = {'+': '<svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M7 2.5 V11.5 M2.5 7 H11.5"/></svg>',
+                      '−': '<svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 7 H11.5"/></svg>'};
+          [['+', 1.25], ['−', 0.8]].forEach(([t2, k]) => { const b = document.createElement('button'); b.innerHTML = ZI[t2]; b.title = t2 === '+' ? 'Zoom in' : 'Zoom out';
+            b.addEventListener('pointerdown', ev => ev.stopPropagation()); b.onclick = ev => { ev.stopPropagation(); zoomView(k); }; zb.appendChild(b); });
+          view.appendChild(zb);
+          // shown only while the pointer is near them (~90 px)
+          view.addEventListener('pointermove', ev => { const r = zb.getBoundingClientRect();
+            const dx = Math.max(r.left - ev.clientX, 0, ev.clientX - r.right), dy = Math.max(r.top - ev.clientY, 0, ev.clientY - r.bottom);
+            zb.classList.toggle('jka-near', Math.hypot(dx, dy) < 90); });
+          view.addEventListener('pointerleave', () => zb.classList.remove('jka-near')); }
+        // ---- the inset (bottom right) as a 3D render of the scan itself: the CT volume (Real CT /
+        // Cryosection) or the current MRI sequence, ray-marched from a downsampled copy (~4 mm voxels),
+        // turning slowly, with the plane being viewed lit in its colour ----
+        const VR = {r: null, cv: null, scene: null, cam: null, mat: null, box: null, key: '', on: false, ang: 0.6, el: 0.08, zoom: 1, raf: 0, last: 0, held: 0, drag: null};
+        try { window.__jkaVR = VR; } catch (x) {}
+        // enlarged on High, on a computer: finer volumes (phones keep the preview's — graphics memory)
+        const volHQ = () => !!(mini && mini.classList.contains('jka-mini-big') && PRE === '_jk3d_vhf' && window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches);
+        function volTex(kind) {   // → {tex, size: [x, height, depth] mm, hTop, hBot (levels)} or null
+          const K = window.__jkaVolTex || (window.__jkaVolTex = {});
+          const HQ2 = volHQ() && kind !== 'mri';
+          const key = (kind === 'mri' ? 'mri:' + mriSeq : kind === 'cryo' ? 'cryo:' + PRE : 'ct:' + PRE) + (HQ2 ? ':hq' : '');
+          if (K[key]) return K[key];
+          if (kind === 'cryo') {   // colour volume of the photo stack (High only): RGBA, A = tissue
+            const CV = meta && (HQ2 && meta.cryoVolHQ ? meta.cryoVolHQ : meta.cryoVol); if (!CV) return null;
+            if (!K['L' + key]) K['L' + key] = fetch(PRE + '_' + CV.file).then(r => { if (!r.ok) throw r.status;
+              return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
+              .then(b => { const tex = new THREE.Data3DTexture(new Uint8Array(b), CV.w, CV.h, CV.d);
+                tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
+                K[key] = {tex, size: [CV.mm[0], CV.mm[2], CV.mm[1]], hTop: CV.z0, hBot: CV.z1}; setTimeout(volSync, 0); }).catch(() => {});
+            return null;
+          }
+          let W, H, D, src, get, sx, sy, sz, hTop, hBot;
+          if (kind === 'mri') {
+            const M = mriMeta; if (!M || !MC[mriSeq]) return null; src = MC['__' + mriSeq]; if (!src) return null;
+            const HQ = PRE === '_jk3d_vhf', fz = HQ ? 1 : 2, fx = HQ ? 1 : 2;   // MRI [A][z][x] (4, 2, 2 mm) → texture (x, A, z); High: full resolution
+            W = Math.floor(M.nx / fx); H = M.na; D = Math.floor(M.nz / fz);
+            get = (x, y, z) => src[(M.na - 1 - y) * M.nz * M.nx + (z * fz) * M.nx + x * fx];   // stored A runs back → front; texture depth 0 = front
+            sx = W * fx * M.dx; sy = H * M.da; sz = D * fz * M.dz; hTop = M.z0; hBot = M.z0 + (M.nz - 1) * M.dz;
+          } else {
+            if (!vol || !meta) return null; const f = meta.fresh, HQ = PRE === '_jk3d_vhf', vox = HQ2 ? 1 : HQ ? 2 : 4;   // enlarged High: 1 mm across; High: ~2 mm; Low: ~4 mm
+            const fx = vox, fz = Math.max(1, Math.round((HQ2 ? 2 : vox) / Math.max(1, (S1 - S0) / f.nz)));
+            W = Math.floor(f.nx / fx); H = Math.floor(f.ny / fx); D = Math.floor(f.nz / fz); src = vol;
+            get = (x, y, z) => src[(z * fz) * f.nx * f.ny + (y * fx) * f.nx + x * fx];
+            sx = W * fx * f.px; sy = H * fx * f.px; sz = S1 - S0; hTop = S0; hBot = S1;
+          }
+          const data = new Uint8Array(W * H * D);
+          for (let z = 0; z < D; z++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data[x + y * W + z * W * H] = get(x, y, z);
+          const tex = new THREE.Data3DTexture(data, W, H, D);
+          tex.format = THREE.RedFormat; tex.type = THREE.UnsignedByteType; tex.minFilter = tex.magFilter = THREE.LinearFilter;
+          tex.unpackAlignment = 1; tex.needsUpdate = true;
+          return (K[key] = {tex, size: [sx, sz, sy], hTop, hBot});
+        }
+        const VS = `out vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+        const FS = `precision highp float; precision highp sampler3D;
+          in vec3 vP; out vec4 oc; uniform sampler3D vol; uniform sampler3D maskT; uniform int maskOn; uniform vec3 mS; uniform vec3 mO; uniform sampler2D offT; uniform int offOn; uniform vec3 camL; uniform int kind; uniform int steps; uniform sampler2D faceTex; uniform int faceOn; uniform vec4 faceMap; uniform int pax; uniform float ppos; uniform vec3 pcol;
+          float mk(vec3 tc){ if (maskOn == 0) return 0.0; vec3 m = tc * mS + mO; if (offOn == 1) m.xy += texture(offT, vec2(clamp(m.z, 0.0, 1.0), 0.5)).rg;   /* per-level offset (cryosection) */ if (any(lessThan(m, vec3(0.0))) || any(greaterThan(m, vec3(1.0)))) return 0.0; return texture(maskT, m).r; }
+          vec2 hit(vec3 o, vec3 d){ vec3 i = 1.0 / d, a = (vec3(-0.5) - o) * i, b = (vec3(0.5) - o) * i, lo = min(a, b), hi = max(a, b);
+            return vec2(max(max(lo.x, lo.y), lo.z), min(min(hi.x, hi.y), hi.z)); }
+          void main(){
+            vec3 d = normalize(vP - camL); vec2 t = hit(camL, d); if (t.x > t.y) discard; t.x = max(t.x, 0.0);
+            vec4 acc = vec4(0.0); float dt = (t.y - t.x) / float(steps); bool wasCut = false;
+            float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);   // per-pixel start offset: no banding rings
+            for (int i = 0; i < 1000; i++) { if (i >= steps) break;
+              vec3 p = camL + d * (t.x + (float(i) + jit) * dt);
+              vec3 tc = vec3(p.x + 0.5, 0.5 - p.z, 0.5 - p.y);     // texture: x, depth (front = 0), height (head = 0)
+              vec4 s4 = texture(vol, tc); float v = s4.r, a;
+              float q = pax == 0 ? tc.z : pax == 1 ? tc.y : tc.x;
+              if (kind == 2) {   // cryosection: the body cut at the viewed plane — its face is the section itself
+                if (q < ppos) { wasCut = true; continue; }
+                bool face = false;
+                if (wasCut) {   // the ray just crossed the cut plane: is there tissue exactly on the plane? → the section face
+                  wasCut = false;
+                  vec3 p0 = p - d * dt; vec3 t0 = vec3(p0.x + 0.5, 0.5 - p0.z, 0.5 - p0.y);
+                  float q0 = pax == 0 ? t0.z : pax == 1 ? t0.y : t0.x, f = clamp((ppos - q0) / max(q - q0, 1e-6), 0.0, 1.0);
+                  vec3 pf = p0 + d * dt * f; vec3 tf = vec3(pf.x + 0.5, 0.5 - pf.z, 0.5 - pf.y); vec4 sf = texture(vol, tf);
+                  if (sf.a > 0.5) { face = true; p = pf; tc = tf; s4 = sf; }
+                }
+                if (!face && s4.a < 0.5) continue;                             // outside the body (soft boundary at 0.5)
+                if (!face) {   // the body surface: pin down the exact crossing between the last two steps (bisection)
+                  float lo = -dt, hi = 0.0;
+                  for (int k = 0; k < 5; k++) { float m = (lo + hi) * 0.5; vec3 pm = p + d * m;
+                    if (texture(vol, vec3(pm.x + 0.5, 0.5 - pm.z, 0.5 - pm.y)).a > 0.5) hi = m; else lo = m; }
+                  p += d * hi; tc = vec3(p.x + 0.5, 0.5 - p.z, 0.5 - p.y); s4 = texture(vol, tc);
+                }
+                vec3 e = 2.0 / vec3(textureSize(vol, 0));                      // surface direction from the boundary's gradient (2-voxel span: smoother)
+                vec3 g = vec3(texture(vol, tc + vec3(e.x, 0.0, 0.0)).a - texture(vol, tc - vec3(e.x, 0.0, 0.0)).a,
+                              texture(vol, tc + vec3(0.0, e.y, 0.0)).a - texture(vol, tc - vec3(0.0, e.y, 0.0)).a,
+                              texture(vol, tc + vec3(0.0, 0.0, e.z)).a - texture(vol, tc - vec3(0.0, 0.0, e.z)).a);
+                vec3 n = -normalize(vec3(g.x, -g.z, -g.y) + vec3(1e-5));      // texture → box axes; outward
+                float lit = 0.38 + 0.62 * max(dot(n, -d), 0.0);                // lit from the viewer's side
+                // colour: averaged over 2–5 voxels below the surface (one fixed depth cut through the skin / fat layers in rings)
+                vec3 dv = vec3(d.x, -d.z, -d.y) / vec3(textureSize(vol, 0));
+                vec3 cin = vec3(0.0); float vz = 1.0 / float(textureSize(vol, 0).z);   // + the layers above / below (4 mm photo layers differ slightly)
+                for (int k = 2; k <= 5; k++) { vec3 b0 = tc + dv * float(k);
+                  cin += texture(vol, b0).rgb * 0.5 + texture(vol, b0 + vec3(0.0, 0.0, vz)).rgb * 0.25 + texture(vol, b0 - vec3(0.0, 0.0, vz)).rgb * 0.25; }
+                cin *= 0.25;
+                vec3 fc = s4.rgb;
+                if (face && faceOn == 1) {   // the cut face: the full-resolution image of the active view
+                  vec2 uv = pax == 0 ? vec2(tc.x * faceMap.x + faceMap.y, tc.y * faceMap.z + faceMap.w) : pax == 1 ? vec2(tc.x, tc.z) : vec2(tc.y, tc.z);
+                  if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) { vec3 ph = texture(faceTex, uv).rgb; if (dot(ph, vec3(0.333)) > 0.06) fc = ph; }
+                }
+                vec3 c2 = (face ? fc : cin) * (face ? 1.08 : lit);
+                if (face && mk(tc) > 0.5) c2 = mix(c2, vec3(0.21, 0.78, 1.0), 0.55);   // the card's structure on the cut face
+                acc = vec4(c2, 1.0); break;                                    // an opaque surface: done
+              }
+              if (kind == 0) a = smoothstep(0.52, 0.78, v) * 0.35 + smoothstep(0.17, 0.26, v) * 0.012;   // CT: bone, a faint skin / soft tissue
+              else a = smoothstep(0.10, 0.55, v) * 0.05;                                                // MRI: soft tissue
+              vec3 c = vec3(kind == 0 ? 0.55 + 0.45 * v : 0.25 + 0.9 * v);
+              float mm = mk(tc); if (mm > 0.4) { c = mix(c, vec3(0.21, 0.78, 1.0), 0.85); a = max(a, 0.22 * mm); }   // the card's structure
+              // the viewed plane, lit in its colour (q above)
+              if (abs(q - ppos) < 0.006 && v > 0.08) { c = mix(c, pcol, 0.85); a = max(a, 0.5); }
+              acc.rgb += (1.0 - acc.a) * a * c; acc.a += (1.0 - acc.a) * a;
+              if (acc.a > 0.97) break;
+            }
+            oc = acc; }`;
+        function volEnsure() {
+          if (VR.r || !mini) return !!VR.r;
+          try {
+            // ONE renderer for the whole review session (shader compiled and volumes uploaded once):
+            // each card moves its canvas into its own corner and takes it over; the old card's loop stops
+            let G = window.__jkaVRG;
+            if (!G) {
+              const cv0 = document.createElement('canvas'); cv0.className = 'jka-volcv';
+              const r0 = new THREE.WebGLRenderer({canvas: cv0, alpha: true, antialias: false});
+              if (!r0.capabilities.isWebGL2) { r0.dispose(); return false; }
+              r0.setClearColor(0x000000, 0);
+              const sc0 = new THREE.Scene(), cam0 = new THREE.PerspectiveCamera(28, 1, 0.01, 100);
+              const mat0 = new THREE.ShaderMaterial({glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, side: THREE.BackSide, transparent: true, depthWrite: false,
+                uniforms: {offT: {value: null}, offOn: {value: 0}, maskT: {value: null}, maskOn: {value: 0}, mS: {value: new THREE.Vector3(1, 1, 1)}, mO: {value: new THREE.Vector3()}, faceTex: {value: null}, faceOn: {value: 0}, faceMap: {value: new THREE.Vector4(1, 0, 1, 0)}, vol: {value: null}, camL: {value: new THREE.Vector3()}, kind: {value: 0}, steps: {value: 150}, pax: {value: 0}, ppos: {value: 0.5}, pcol: {value: new THREE.Color(0xffd36b)}}});
+              const box0 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat0); sc0.add(box0);
+              G = window.__jkaVRG = {r: r0, cv: cv0, scene: sc0, cam: cam0, mat: mat0, box: box0, owner: null};
+              const on = (t, o) => cv0.addEventListener(t, ev => { const h = G.owner && G.owner.h; if (h && h[t]) h[t](ev); }, o);
+              ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(t => on(t)); on('wheel', {passive: false});
+            }
+            const r = G.r, cvv = G.cv, scene = G.scene, cam = G.cam, mat = G.mat, box = G.box;
+            r.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+            mini.appendChild(cvv); cvv.style.display = ''; G.owner = VR;
+            Object.assign(VR, {r, cv: cvv, scene, cam, mat, box, faceT: G.faceT || null, faceSrc: G.faceSrc || null});
+            // this card's handlers (the shared canvas calls the current owner's)
+            const H = VR.h = {};
+            const pts = new Map(); let pinch0 = null, vwacc = 0;
+            H.pointerdown = ev => { ev.stopPropagation(); ev.preventDefault(); pts.set(ev.pointerId, ev); VR.touch = performance.now();
+              if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = {d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: VR.zoom}; VR.drag = null; return; }
+              VR.drag = {x: ev.clientX, y: ev.clientY}; VR.held = Infinity; try { cvv.setPointerCapture(ev.pointerId); } catch (x) {} };
+            H.pointermove = ev => {
+              if (pts.has(ev.pointerId)) pts.set(ev.pointerId, ev);
+              if (pts.size === 2 && pinch0) { const [a, b] = [...pts.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+                VR.zoom = Math.max(0.25, Math.min(2.5, pinch0.z * pinch0.d / Math.max(1, d))); VR.last = 0; return; }
+              if (!VR.drag) return; ev.stopPropagation();
+              VR.ang -= (ev.clientX - VR.drag.x) * 0.012; VR.el = Math.max(-1.2, Math.min(1.2, VR.el + (ev.clientY - VR.drag.y) * 0.01));
+              VR.drag = {x: ev.clientX, y: ev.clientY}; VR.last = 0; };
+            H.pointerup = H.pointercancel = ev => { pts.delete(ev.pointerId); if (pts.size < 2) pinch0 = null;
+              if (!VR.drag) return; ev.stopPropagation(); VR.drag = null; VR.held = performance.now() + 3000; };
+            // scroll: small preview → zoom; enlarged → moves the cross-section (like scrolling the scan)
+            H.wheel = ev => { ev.preventDefault(); ev.stopPropagation(); VR.touch = performance.now();
+              const dy = ev.deltaMode === 1 ? ev.deltaY * 30 : ev.deltaY;
+              if (mini.classList.contains('jka-mini-big')) { vwacc += dy; const n = Math.trunc(vwacc / 20); if (n) { vwacc -= n * 20; step(n); } return; }
+              VR.zoom = Math.max(0.25, Math.min(2.5, VR.zoom * Math.exp(dy * 0.0015))); VR.last = 0; };
+            // enlarged: zoom buttons, bottom right
+            const zb = document.createElement('div'); zb.className = 'jka-volzoom';
+            const ZI = {'+': '<svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M7 2.5 V11.5 M2.5 7 H11.5"/></svg>',
+                        '−': '<svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 7 H11.5"/></svg>'};
+            [['+', 0.8], ['−', 1.25]].forEach(([t, f]) => { const b = document.createElement('button'); b.innerHTML = ZI[t]; b.title = t === '+' ? 'Zoom in' : 'Zoom out';
+              b.addEventListener('pointerdown', ev => ev.stopPropagation());
+              b.onclick = ev => { ev.stopPropagation(); VR.zoom = Math.max(0.25, Math.min(2.5, VR.zoom * f)); VR.last = 0; }; zb.appendChild(b); });
+            mini.appendChild(zb);
+            // enlarge: a button in the corner expands the render over the whole imaging window (and back)
+            const eb = document.createElement('button'); eb.className = 'jka-volbig'; eb.title = 'Enlarge';
+            const ICON_BIG = '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 L11 3"/><path d="M6.5 3 H11 V7.5"/><path d="M7.5 11 H3 V6.5"/></svg>';
+            const ICON_SMALL = '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 L11 3"/><path d="M11 6.5 H7.5 V3"/><path d="M3 7.5 H6.5 V11"/></svg>';
+            eb.innerHTML = ICON_BIG; mini.appendChild(eb);
+            const setBig = on => { mini.classList.toggle('jka-mini-big', on);
+              VR.r.setPixelRatio(on ? Math.min(2, window.devicePixelRatio || 1) : Math.min(1.5, window.devicePixelRatio || 1)); volSize();   /* enlarged: full Retina density */ eb.innerHTML = on ? ICON_SMALL : ICON_BIG; eb.title = on ? 'Shrink' : 'Enlarge'; VR.last = 0; setTimeout(volSync, 0); };
+            eb.addEventListener('pointerdown', ev => ev.stopPropagation());
+            eb.onclick = ev => { ev.stopPropagation(); setBig(!mini.classList.contains('jka-mini-big')); };
+            document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && mini.classList.contains('jka-mini-big')) { ev.preventDefault(); ev.stopPropagation(); setBig(false); } }, true);
+            new ResizeObserver(() => volSize()).observe(mini); volSize(); return true;
+          } catch (x) { return false; }
+        }
+        function volSize() { if (!VR.r) return; const w = mini.clientWidth || 150, h = mini.clientHeight || 190; VR.r.setSize(w, h, false); VR.cam.aspect = w / h; VR.cam.updateProjectionMatrix(); }
+        function volFrame(ts) {
+          VR.raf = 0; if (!VR.on || !VR.r || !window.__jkaVRG || window.__jkaVRG.owner !== VR) return;   // handed to a newer card: stop
+          const now = performance.now(), awake = jkaAwake(),
+                spin = awake && !VR.drag && now > VR.held && now - (VR.touch || 0) < 12000;   // auto-turn only for 12 s after the last interaction (heat)
+          if (awake && (VR.last === 0 || (spin && ts - VR.last > 45))) {   // otherwise draw only when something changed (VR.last = 0)
+            if (spin) VR.ang += 0.012; VR.last = ts;
+            const S = VR.box.scale, R = Math.max(S.x, S.y, S.z) * 2.4 * VR.zoom;
+            VR.cam.position.set(Math.sin(VR.ang) * Math.cos(VR.el) * R, Math.sin(VR.el) * R, Math.cos(VR.ang) * Math.cos(VR.el) * R); VR.cam.lookAt(0, 0, 0);
+            VR.cam.near = Math.max(0.001, R * 0.02); VR.cam.updateProjectionMatrix();
+            VR.box.updateMatrixWorld(); const inv = new THREE.Matrix4().copy(VR.box.matrixWorld).invert();
+            VR.mat.uniforms.camL.value.copy(VR.cam.position).applyMatrix4(inv);
+            VR.r.render(VR.scene, VR.cam);
+          }
+          VR.raf = requestAnimationFrame(volFrame);
+        }
+        function volFace(el) {   // the image on screen (cryosection) → the cut face of the 3D render, full resolution
+          if (!VR.mat || !el) return;
+          const w = el.naturalWidth || el.width, h = el.naturalHeight || el.height; if (!w || !h) return;
+          if (!VR.faceCv) VR.faceCv = document.createElement('canvas');
+          if (VR.faceSrc !== (el.src || el)) {   // copy into our own canvas: uploads reliably (an <img> texture came out black)
+            VR.faceSrc = el.src || el; VR.faceCv.width = w; VR.faceCv.height = h; VR.faceCv.getContext('2d').drawImage(el, 0, 0);
+            if (VR.faceT) VR.faceT.dispose();
+            VR.faceT = new THREE.CanvasTexture(VR.faceCv); VR.faceT.flipY = false; VR.faceT.generateMipmaps = false; if (window.__jkaVRG) { window.__jkaVRG.faceT = VR.faceT; window.__jkaVRG.faceSrc = VR.faceSrc; }
+            VR.faceT.minFilter = THREE.LinearFilter; VR.faceT.magFilter = THREE.LinearFilter; VR.faceT.needsUpdate = true;
+          }
+          const FM = meta && meta.faceMap;
+          VR.mat.uniforms.faceTex.value = VR.faceT; VR.mat.uniforms.faceOn.value = axis !== 'ax' || FM ? 1 : 0;
+          if (FM) VR.mat.uniforms.faceMap.value.set(FM.sx, FM.ox, FM.sy, FM.oy); VR.last = 0;
+        }
+        function volMask(kind) {   // the card's labels as a 3D mask + the affine from this volume's texture coords
+          const U = VR.mat.uniforms;
+          if (!segWanted() || !SEG || (!CARDM && (!SEGIDS || !SEGIDS.size))) { U.maskOn.value = 0; return; }
+          const m = SEG.m;
+          const ckey = cfg.name + '|' + cfg.meshes + '|' + (left ? 'l' : 'r') + (CARDM ? '|c' + CARDM.size : ''); if (!VR.maskT || VR.maskKey !== ckey) {
+            const N = m.nx * m.ny * m.nz, a = new Uint8Array(N), V = SEG.v;
+            if (CARDM) CARDM.forEach(q => { a[q] = 255; }); else for (let i = 0; i < N; i++) if (SEGIDS.has(V[i])) a[i] = 255;
+            if (VR.maskT) VR.maskT.dispose();
+            const T = new THREE.Data3DTexture(a, m.nx, m.ny, m.nz); T.format = THREE.RedFormat; T.type = THREE.UnsignedByteType;
+            T.minFilter = T.magFilter = THREE.LinearFilter; T.unpackAlignment = 1; T.needsUpdate = true; VR.maskT = T; VR.maskKey = ckey;
+          }
+          const zsp = m.nz * m.mm, R = m.reg || {}, avg = (t, a) => t && t.length ? t.reduce((s2, r) => s2 + r[a], 0) / t.length : 0;
+          let S = [1, 1, 1], O = [0, 0, 0];
+          U.offOn.value = 0;
+          if (kind === 2 && R.cryo && R.cryo.length) {   // offsets by level (label z), in label-texture units, as a 256 × 1 lookup
+            const N = 256, a = new Float32Array(N * 4);
+            for (let i = 0; i < N; i++) { const z = m.z0 + (i + 0.5) / N * zsp; a[i * 4] = lerpTab(R.cryo, z, 2) / m.nx; a[i * 4 + 1] = lerpTab(R.cryo, z, 1) / m.ny; }
+            if (!VR.offT) { VR.offT = new THREE.DataTexture(a, N, 1, THREE.RGBAFormat, THREE.FloatType); VR.offT.minFilter = VR.offT.magFilter = THREE.NearestFilter; }
+            else VR.offT.image.data.set(a);
+            VR.offT.needsUpdate = true; U.offT.value = VR.offT; U.offOn.value = 1;
+          }
+          if (kind === 2 && U.offOn.value) { const CV = meta.cryoVol, P = m.photo, s = 0.33, W = 2046, H = 999;   // offsets come from the lookup
+            S = [W / 2 * s / m.nx, H / 2 * s / m.ny, CV.mm[2] / zsp]; O = [(-P.px0 / 2 * s) / m.nx, ((P.py0 + P.hm - 1 - H) / 2 * s) / m.ny, (CV.z0 - m.z0) / zsp]; }
+          else if (kind === 0) { const f = meta.fresh; S = [1, 1, (S1 - S0) / zsp]; O = [0, 0, (S0 - m.z0) / zsp]; }
+          else if (kind === 1 && mriMeta) { const M = mriMeta, dy = avg(R.mri, 1), dx = avg(R.mri, 2);
+            S = [M.nx * M.dx / 2 / m.nx, M.na * M.da / 2 / m.ny, (M.nz * M.dz) / zsp]; O = [dx / m.nx, dy / m.ny, (M.z0 - m.z0) / zsp]; }   // (frame 'ct': identity)
+          else if (kind === 2) { const CV = meta.cryoVol, P = m.photo, dy = avg(R.cryo, 1), dx = avg(R.cryo, 2), s = 0.33, W = 2046, H = 999;
+            // tex x → src x = x·W → photo px (src − px0)/2 → label (·s + dx); tex y (front = 0) → src y = H − y·H → photo px (py0 + hm − 1 − src y)/2
+            S = [W / 2 * s / m.nx, H / 2 * s / m.ny, CV.mm[2] / zsp]; O = [(-P.px0 / 2 * s + dx) / m.nx, ((P.py0 + P.hm - 1 - H) / 2 * s + dy) / m.ny, (CV.z0 - m.z0) / zsp]; }
+          U.mS.value.set(...S); U.mO.value.set(...O); U.maskT.value = VR.maskT; U.maskOn.value = 1;
+        }
+        function volSync() {   // called after each paint: which volume, which plane, where
+          VR.touch = performance.now();
+          const want = (mode === 'ct' || mode === 'cryo' || mode === 'mri') && mini;
+          if (!want) { VR.on = false; if (VR.cv) VR.cv.style.display = 'none'; if (mini) { mini.classList.remove('jka-mini-big'); const e2 = mini.querySelector('.jka-volbig'); if (e2) e2.style.display = 'none'; } if (renderer.domElement.parentNode === mini) renderer.domElement.style.visibility = ''; return; }
+          if (!volEnsure()) return;   // no WebGL2: keep the model inset
+          const useC = mode === 'cryo' && meta && meta.cryoVol;
+          const T = volTex(mode === 'mri' ? 'mri' : useC ? 'cryo' : 'ct'); if (!T) return;
+          VR.mat.uniforms.vol.value = T.tex; VR.mat.uniforms.kind.value = mode === 'mri' ? 1 : useC ? 2 : 0;
+          try { volMask(mode === 'mri' ? 1 : useC ? 2 : 0); if (segWanted() && !SEG) segLoad().then(() => { VR.last = 0; volSync(); }).catch(() => {}); } catch (x) { VR.mat.uniforms.maskOn.value = 0; }
+          if (!useC) VR.mat.uniforms.faceOn.value = 0;
+          else if (axis === 'ax' && img.complete && img.naturalWidth) volFace(img);
+          else if (axis !== 'ax') { const C2 = window.__jkaPlaneImg || {}; const k2 = Object.keys(C2).find(k => C2[k] === VR.planeImg); if (VR.planeImg && VR.planeImg.complete) volFace(VR.planeImg); }
+          VR.mat.uniforms.steps.value = volHQ() ? 960 : PRE === '_jk3d_vhf' ? 320 : 150;   // enlarged: ~2 mm steps (the finest volume)
+          VR.box.scale.set(T.size[0] / 1000, T.size[1] / 1000, T.size[2] / 1000);
+          const pax = axis === 'ax' ? 0 : axis === 'cor' ? 1 : 2; VR.mat.uniforms.pax.value = pax;
+          VR.mat.uniforms.pcol.value.set(pax === 0 ? 0xffd36b : pax === 1 ? 0x7fd8ff : 0xff8f8f);
+          let pos = (slice - T.hTop) / Math.max(1, T.hBot - T.hTop);
+          if (pax === 1) pos = mode === 'mri' ? mriA : mode === 'ct' && meta ? cpos / meta.fresh.ny : (cposF || 0.5);
+          if (pax === 2) pos = mode === 'ct' && meta ? spos / meta.fresh.nx : sposF;
+          VR.mat.uniforms.ppos.value = Math.max(0, Math.min(1, pos));
+          VR.cv.style.display = ''; if (renderer.domElement.parentNode === mini) renderer.domElement.style.visibility = 'hidden';
+          { const e2 = mini.querySelector('.jka-volbig'); if (e2) e2.style.display = ''; }
+          if (!VR.on) { VR.on = true; if (!VR.raf) VR.raf = requestAnimationFrame(volFrame); }
+        }
+        new MutationObserver((_, ob) => { if (!box.isConnected) { VR.on = false; ob.disconnect(); } }).observe(wrap, {childList: true});   // (the shared renderer is kept)
+        realSet = setMode;
+        const pre = window.__jkaLastImg ? window.__jkaLastImg() : 'sim';
+        if (root.getAttribute('data-cad') === '1' || (pre === 'cad' && (root.__cad || []).length)) setMode('cad');
+        else if (realOK) setMode(pre === 'cryo' || (pre === 'mri' && hasMRI2) ? pre : 'ct'); else setTimeout(() => setMode('sim'), 0);
+        // the caption block fills the strip between the scan window and the page bottom (answer bar),
+        // centred in it, so the space above and below the two lines is equal
+        function placeFoot() {   // the strip below the CT window (at least 40 px, else the bottom 40 px)
+          if (foot.parentNode === box) { foot.style.height = ''; foot.style.top = ''; return; }   // phones: CSS places it inside the window
+          const r = box.getBoundingClientRect(), H = window.innerHeight || document.documentElement.clientHeight;
+          const h = Math.max(40, Math.min(120, H - Math.round(r.bottom))); foot.style.top = ''; foot.style.height = h + 'px'; }
+        window.addEventListener('resize', placeFoot);
+        const ro = new ResizeObserver(() => { placeFoot(); if (mode === 'cad') { paintCad(); requestAnimationFrame(paintCad); } else paint(); }); ro.observe(view);   // cadaver: the masks follow the photo on resize
+      }
       const marks = {};
-      if (mini) panes.forEach(pn => { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34),
-        new THREE.MeshBasicMaterial({color: COL[pn.k], transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false}));
-        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pn.n); scene.add(m); marks[pn.k] = m; });
+      if (mini) panes.forEach(pn => { const geo = new THREE.PlaneGeometry(0.34, 0.34);
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: COL[pn.k], transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false}));
+        m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color: COL[pn.k]})));   // a crisp outline
+        m.renderOrder = 20; m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pn.n); scene.add(m); marks[pn.k] = m; });
+      if (marksSync) setTimeout(marksSync, 0);   // the real / cryo views painted before the markers existed
       function rangeOf(n) { let lo = 1e9, hi = -1e9;
         for (let i = 0; i < 8; i++) { const q = n.dot(new THREE.Vector3(i & 1 ? fb.max.x : fb.min.x, i & 2 ? fb.max.y : fb.min.y, i & 4 ? fb.max.z : fb.min.z)); lo = Math.min(lo, q); hi = Math.max(hi, q); }
         return [lo, hi]; }
       function size() { panes.forEach(pn => { const r = pn.el.getBoundingClientRect(); pn.W = r.width || 300; pn.H = r.height || 300;
         pn.cv.width = Math.round(pn.W * dpr); pn.cv.height = Math.round(pn.H * dpr); }); }
       function drawPane(pn) {
+        if (realOK && realMode !== 'sim') return;   // a real image is showing: the simulated panes are hidden — don't slice / draw them
         const {n, u, v, g2, cv} = pn, [lo, hi] = rangeOf(n);
         pn.d = Math.max(lo, Math.min(hi, pn.d));
         const s = pn.H / (2 * pn.half) * dpr, d = pn.d;
@@ -2298,6 +3475,14 @@ function mount(root, cfg) {
             P.forEach(q => { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); });
             P.slice().reverse().forEach(q => { while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); });
             hulls.push(lo.slice(0, -1).concat(up.slice(0, -1))); });
+          // the trunk is one body section: all its parts (both sides) share one outline, so the
+          // spaces between back, flank and front read as fat instead of black gaps
+          const tr = tissue.filter((sh, i) => bx[i][0] < 1e8 && trunk(sh));
+          if (tr.length) { const P = []; tr.forEach(sh => sh.loops.forEach(L => L.forEach(q => P.push(q))));
+            if (P.length > 2) { P.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const lo = [], up = [];
+              P.forEach(q => { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); });
+              P.slice().reverse().forEach(q => { while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); });
+              hulls.push(lo.slice(0, -1).concat(up.slice(0, -1))); } }
         }
         const body = (w, col) => {
           g2.strokeStyle = col; g2.fillStyle = col; g2.lineWidth = w;
@@ -2472,7 +3657,7 @@ function mount(root, cfg) {
     function setRad(on, forced, instant) {   // instant: a card opening in X-ray — no glide from the 3D view
       radWant = false; if (!back) window.__jkaWasRad = on;   // from here on X-ray is on or off for real
       if (on && ctOn) setCT(false);
-      const wasRad = radOn; radOn = on; ctl.turntable = on;
+      const wasRad = radOn; radOn = on; ctl.turntable = on; Promise.resolve().then(() => syncSel());
       if (!instant) { wrap.classList.add('jka-glide'); setTimeout(() => wrap.classList.remove('jka-glide'), 450); }   // glide only for a switch by hand
       wrap.classList.toggle('jka-radmode', on); fit(); edgeAlign();   // a crisp, rounded film box (no edge fade)
       // X-ray beams are near-parallel: a long narrow lens from far back (same framing) so
@@ -2535,10 +3720,28 @@ function mount(root, cfg) {
           if (p.box.min.x < 0.005 && p.box.max.x > -0.005) return;   // crosses the midline: already whole
           const b = p.box.clone().applyMatrix4(MIR);
           addBone(p.mesh.geometry, MIR.clone().multiply(p.mesh.matrixWorld), b, false); });   // three.js flips the facing for mirrored matrices itself
-        load(ctxModel).then(g => {
+        // the other limb model(s): legs on an arm card, arms on a leg card, both on a trunk card (each side)
+        const seenB = new Set(parts.map(q => String(q.name).replace(/\.[lr]$/, '')));   // each bone once, whichever model it's in
+        const fresh = o => { const n = String((o.userData || {}).n || o.name).replace(/\.[lr]$/, ''); if (seenB.has(n)) return false; seenB.add(n); return true; };
+        { const LIMBS = {lower: '_jk3d_lowerlimb2.glb', upper: '_jk3d_upperlimb2.glb'}, cur = String(cfg.model || '');
+          const want = /lowerlimb/.test(cur) ? ['upper'] : /upperlimb/.test(cur) ? ['lower'] : ['lower', 'upper'];
+          var limbLoads = want.map(k => load(LITE ? LIMBS[k].replace(/\.glb$/, '_lite.glb') : LIMBS[k]).then(g => {
+            if (stopped) return; g.updateMatrixWorld(true);
+            const mine = []; g.traverse(o => { if (o.isMesh && (o.userData || {}).l === 'bone' && fresh(o)) mine.push(o); });
+            mine.forEach(o => {
+              const bx = new THREE.Box3().setFromObject(o);
+              addBone(o.geometry, o.matrixWorld, bx, false);
+              if (!(bx.min.x < 0.005 && bx.max.x > -0.005)) addBone(o.geometry, MIR.clone().multiply(o.matrixWorld), bx.clone().applyMatrix4(MIR), false); });
+            dirty = true; }).catch(() => {}));
+          // the skull (cranial + facial bones, mandible, teeth, hyoid): its own small model, drawn as is
+          limbLoads.push(load('_jk3d_skull1.glb').then(g => { if (stopped) return; g.updateMatrixWorld(true);
+            const mine = []; g.traverse(o => { if (o.isMesh && (o.userData || {}).l === 'bone' && fresh(o)) mine.push(o); });
+            mine.forEach(o => addBone(o.geometry, o.matrixWorld, new THREE.Box3().setFromObject(o), false)); dirty = true; }).catch(() => {})); }
+        Promise.all(limbLoads).then(() => load(ctxModel)).then(g => {
           if (stopped) return; g.updateMatrixWorld(true); const own = new Set(parts.map(q => q.name));
           g.traverse(o => { if (!o.isMesh || (o.userData || {}).l !== 'bone') return;
             if (own.has(String(o.userData.n || o.name).replace(/\.[lr]$/, ''))) return;
+            if (seenB.has(String(o.userData.n || o.name).replace(/\.[lr]$/, ''))) return;   // already drawn from a limb model (both sides)
             addBone(o.geometry, o.matrixWorld, new THREE.Box3().setFromObject(o), false); });
           dirty = true;
         }).catch(() => {});
@@ -2605,6 +3808,12 @@ function mount(root, cfg) {
     // anatomical direction, turning with the model. Click an end → glide to that view (works for
     // arms pointing away too). Drag on it → rotates the model.
     const views = document.createElement('div'); views.className = 'jka-views';
+    // the hover-shown view options also appear when the pointer is just outside the model
+    // (20 px of leeway), so they don't vanish when you overshoot the edge reaching for them
+    { const NEAR = 20; const onMove = ev => { if (stopped) { document.removeEventListener('pointermove', onMove, true); return; }
+        const r = wrap.getBoundingClientRect(), x = ev.clientX, y = ev.clientY;
+        wrap.classList.toggle('jka-near', x > r.left - NEAR && x < r.right + NEAR && y > r.top - NEAR && y < r.bottom + NEAR); };
+      document.addEventListener('pointermove', onMove, true); }
     const NS = 'http://www.w3.org/2000/svg', GS = 112, GC = GS / 2, GR = 42;
     const gsvg = document.createElementNS(NS, 'svg'); gsvg.setAttribute('viewBox', '0 0 ' + GS + ' ' + GS);
     gsvg.setAttribute('class', 'jka-gizmo'); views.appendChild(gsvg);
@@ -2672,7 +3881,7 @@ function mount(root, cfg) {
           PAUSEI = '<svg viewBox="0 0 12 12" width="11" height="11"><path d="M2.6 1.8h2.4v8.4H2.6zM7 1.8h2.4v8.4H7z" fill="currentColor"/></svg>';
     let gplState = null;
     const gplSync = () => { const on = !!ctl.autoRotate; if (on !== gplState) { gplState = on; gpl.innerHTML = on ? PAUSEI : PLAYI;
-      const m = wrap.querySelector(':scope > .jka-mplay'); if (m) m.innerHTML = gpl.innerHTML; } };
+      if (mpl) mpl.innerHTML = gpl.innerHTML; } };
     gpl.addEventListener('pointerdown', ev => ev.stopPropagation());
     const toggleSpin = () => {
       clearTimeout(spinT);
@@ -2684,10 +3893,22 @@ function mount(root, cfg) {
     views.insertBefore(gpl, views.firstChild);
     // phones: the same play / pause, bottom-right (AnkiMobile keeps one-finger swipes for itself,
     // so the spin is how you see other sides there; pinch still zooms)
-    const mpl = document.createElement('button'); mpl.className = 'jka-mplay';
+    // phones: pinned to the SCREEN (fixed), not the model — the model's height differs between question and
+    // answer, the button's place mustn't; it lives on <body> (one at a time) and goes when the card does
+    document.querySelectorAll('body > button.jka-mplay').forEach(b => b.remove());
+    var mpl = document.createElement('button'); mpl.className = 'jka-mplay jka-mplay-fixed';
     ['touchstart', 'touchend', 'pointerdown'].forEach(t => mpl.addEventListener(t, ev => ev.stopPropagation(), {passive: true}));
     mpl.addEventListener('click', ev => { ev.stopPropagation(); ev.preventDefault(); toggleSpin(); });
-    wrap.appendChild(mpl);
+    // phones: taps on the imaging / layer controls trigger them straight away (AnkiMobile / Janki's tap handling
+    // could swallow the synthetic click) and never reach the card's tap-to-answer
+    const TAPSEL = '.jka-isel button, .jka-axsel button, .jka-ct button, .jka-mini button, .jka-scanzoom button, .jka-chips button, .jka-volzoom button';
+    wrap.addEventListener('touchstart', ev => { if (ev.target.closest && ev.target.closest(TAPSEL)) ev.stopPropagation(); }, {capture: true, passive: true});
+    wrap.addEventListener('touchend', ev => { const b2 = ev.target.closest && ev.target.closest(TAPSEL); if (!b2) return;
+      ev.preventDefault(); ev.stopPropagation(); b2.click(); }, {capture: true, passive: false});
+    document.body.appendChild(mpl);
+    new MutationObserver((_, ob) => { if (!wrap.isConnected) { mpl.remove(); ob.disconnect(); } }).observe(document.body, {childList: true, subtree: true});
+    const mpShow = () => { mpl.style.display = wrap.classList.contains('jka-ctmode') || wrap.classList.contains('jka-radmode') ? 'none' : ''; };
+    new MutationObserver(mpShow).observe(wrap, {attributes: true, attributeFilter: ['class']}); mpShow();
     gplSync();
     function drawCube() {   // (name kept: called from the render loop)
       const w = cam.position.clone().sub(ctl.target).normalize();
@@ -2822,10 +4043,24 @@ function mount(root, cfg) {
     view.in_zoom = s => zoomBy(s > 0 ? 0.75 : 1 / 0.75);
     document.addEventListener('keydown', onKey, true); document.addEventListener('keyup', offKey, true);
     window.addEventListener('blur', () => keys.clear());
+    // hold Shift (no mouse button, pointer over the model, model view) → zoom in smoothly toward the pointer
+    { let held = false, tm = 0, px = 0, py = 0, over = false;
+      cvs.addEventListener('pointermove', ev => { px = ev.clientX; py = ev.clientY; over = true; });
+      cvs.addEventListener('pointerleave', () => { over = false; });
+      const stop = () => { held = false; clearInterval(tm); tm = 0; };
+      document.addEventListener('keydown', ev => {
+        if (ev.key !== 'Shift' || ev.repeat || held) return;
+        if (stopped || !root.isConnected || !over || panDrag || ctOn || radOn) return;
+        held = true; touched();
+        tm = setInterval(() => { if (!held || stopped || panDrag || ctOn || radOn || !over) return stop(); zoomAt(px, py, 0.985); }, 16);
+      }, true);
+      document.addEventListener('keyup', ev => { if (ev.key === 'Shift') stop(); }, true);
+      window.addEventListener('blur', stop); }
     let liteDrawn = -1e9;
     (function tick(t) {
       if (stopped || !root.isConnected) { if (!stopped) view.stop(); return; }
       requestAnimationFrame(tick);
+      if (!jkaAwake()) { lastT = 0; return; }   // Anki in the background: no frames (heat)
       if (ease) {
         if (!ease.s) ease.s = t;
         const k = Math.min(1, (t - ease.s) / 500), q = 1 - Math.pow(1 - k, 3);   // same .5s as the slide
@@ -2853,7 +4088,7 @@ function mount(root, cfg) {
         } else if (kx || ky) { user = true; ctl.rotate(kx * a, ky * a); clearTimeout(spinT); spinT = setTimeout(() => { user = false; if (!noSpin) spinOn(); }, 9000); }
       }
       if (!ease) ctl.update(dt); else cam.lookAt(ctl.target);
-      if (radWant && !radOn) return;   // X-ray coming: no plain-3D frame first (that was the flicker)
+      if ((radWant && !radOn) || (cadWant && !ctOn)) return;   // X-ray coming: no plain-3D frame first (that was the flicker)
       if (!dirty && t > 1500) { if (labMoving || labDirty) labMoving = place(t); return; }
       if (LITE && t - liteDrawn < 32) return;   // Lite: at most ~30 frames a second (dirty stays set)
       liteDrawn = t;
@@ -2870,5 +4105,5 @@ function mount(root, cfg) {
   return view;
 }
 
-window.JKANAT = {v: 80, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
+window.JKANAT = {v: 123, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
 (window.__jkaQ || []).splice(0).forEach(f => f());

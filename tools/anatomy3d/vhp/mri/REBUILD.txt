@@ -1,0 +1,2 @@
+# rebuild order: python3 -I pair.py (optional) → python3 -I build_mri2.py → python3 -I fill_t1.py
+python3 -I post.py   (run twice: the 1st pass clears strays so thin gaps qualify)

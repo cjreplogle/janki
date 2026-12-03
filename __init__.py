@@ -809,6 +809,7 @@ def _startup():
             if tray._tray_should_show():
                 tray._apply_tray(True)
             tray.start_to_tray_if_wanted()   # "open to tray on login" → start hidden
+            tray.install_ipc_watch()         # WorkMode hot corner → restore the window
         except Exception as _tray_exc:
             log("tray apply: %s" % _tray_exc)
 
@@ -826,7 +827,7 @@ def _startup():
             # Practice "borrowed tags" index: build while idle after launch instead of
             # during the first reviews (it made the text scroll stutter there).
             from .src.integrations import qbank as _qb_pw
-            QTimer.singleShot(15000, _qb_pw.prewarm_borrow_index)
+            QTimer.singleShot(3000, _qb_pw.prewarm_borrow_index)   # early: (usually) a quick load from disk
         except Exception as _zx_exc:
             log("zxcv: %s" % _zx_exc)
         # Windows: Decks <-> Calendar <-> Practice rewrite the page in place (no reload).
@@ -1903,6 +1904,11 @@ except Exception as _wn_exc:
 try:
     from .src.features import anatomy3d as _anatomy3d
     _anatomy3d.install()
+    try:
+        from .src.features import quiet_backup as _qb
+        _qb.install()
+    except Exception as _qb_exc:
+        log("quiet backup: %s" % _qb_exc)
 except Exception as _a3_exc:
     log("anatomy3d: %s" % _a3_exc)
 

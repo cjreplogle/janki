@@ -1349,7 +1349,7 @@ def build_borrow_index(col=None, raw=None):
         if k % 40 == 39:
             if _BORROW_QUIT[0]:
                 raise RuntimeError("quitting")       # see _BORROW_QUIT
-            time.sleep(0.002)                        # let the main thread paint
+            time.sleep(0.012 if getattr(mw, 'state', '') == 'review' else 0.002)   # let the main thread paint (and answer) — longer gaps mid-review
         tk = set(_ct_tokens(flds.replace("\x1f", " ")))
         if tk:
             toks.append((nid, ts, tk))
@@ -1367,7 +1367,7 @@ def build_borrow_index(col=None, raw=None):
         if k % 200 == 199:
             if _BORROW_QUIT[0]:
                 raise RuntimeError("quitting")
-            time.sleep(0.001)
+            time.sleep(0.008 if getattr(mw, 'state', '') == 'review' else 0.001)
         i = len(nids)
         nids.append(nid)
         norms.append(math.sqrt(sum(idf[w] ** 2 for w in tk)) or 1.0)
@@ -1384,6 +1384,42 @@ def build_borrow_index(col=None, raw=None):
 
 
 _BORROW_BUILDING = [False]
+
+
+def _borrow_cache_path():
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "user_files")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "borrow_index.pkl")
+
+
+def _borrow_key(col):
+    """Cheap fingerprint of what the index is built from: the pool families + tagged notes' count / last edit."""
+    n, mx = col.db.first("select count(), max(mod) from notes where tags != ''") or (0, 0)
+    return repr((sorted(_borrow_pool_families()), int(n or 0), int(mx or 0)))
+
+
+def _borrow_load(key):
+    import pickle
+    try:
+        with open(_borrow_cache_path(), "rb") as f:
+            d = pickle.load(f)
+        if d.get("key") != key:
+            return None
+        _BORROW.update(inv=d["inv"], idf=d["idf"], norm=d["norm"], nids=d["nids"], tags=d["tags"], cache={})
+        return len(d["nids"])
+    except Exception:
+        return None
+
+
+def _borrow_save(key):
+    import pickle
+    try:
+        tmp = _borrow_cache_path() + ".tmp"
+        with open(tmp, "wb") as f:
+            pickle.dump({"key": key, **{k: _BORROW[k] for k in ("inv", "idf", "norm", "nids", "tags")}}, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, _borrow_cache_path())
+    except Exception as e:
+        log("borrow index save: %s" % e)
 
 
 def prewarm_borrow_index():
@@ -1411,6 +1447,8 @@ def _ensure_borrow_index():
             def failed(e):
                 _BORROW_BUILDING[0] = False
                 log("borrow index: %s" % e)
+            key_box = [None]
+
             def got(raw):
                 # tokenize off the collection so card lookups never queue behind it
                 def fin(fut):
@@ -1418,9 +1456,28 @@ def _ensure_borrow_index():
                         done(fut.result())
                     except Exception as e:
                         failed(e)
-                mw.taskman.run_in_background(lambda: build_borrow_index(raw=raw), fin,
-                                             uses_collection=False)
-            QueryOp(parent=mw, op=_borrow_rows, success=got).failure(failed).run_in_background()
+
+                def build():
+                    n = build_borrow_index(raw=raw)
+                    if key_box[0]:
+                        _borrow_save(key_box[0])      # next launch loads it instead of rebuilding
+                    return n
+                mw.taskman.run_in_background(build, fin, uses_collection=False)
+
+            def got_key(key):
+                key_box[0] = key
+
+                def fin(fut):
+                    try:
+                        n = fut.result()
+                    except Exception:
+                        n = None
+                    if n is None:   # no / stale cache: build
+                        QueryOp(parent=mw, op=_borrow_rows, success=got).failure(failed).run_in_background()
+                    else:
+                        done(n)
+                mw.taskman.run_in_background(lambda: _borrow_load(key), fin, uses_collection=False)
+            QueryOp(parent=mw, op=_borrow_key, success=got_key).failure(failed).run_in_background()
         except Exception as e:
             _BORROW_BUILDING[0] = False
             log("borrow index: %s" % e)

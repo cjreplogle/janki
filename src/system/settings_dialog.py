@@ -41,6 +41,26 @@ class GlassSettings(QDialog):
             _g.hide_titlebar_extras(self)
         except Exception:
             pass
+        self._align_tabs_to_close_button()
+
+    def _align_tabs_to_close_button(self):
+        """Content runs up under the titlebar, so the top tab row is meant to sit level
+        with the close button. A fixed margin left it jammed against the top edge on Macs
+        whose titlebar (or font) is taller: centre it on the button as measured."""
+        if not getattr(self, "_jk_expanded", False) or getattr(self, "_jk_lay", None) is None:
+            return
+        try:
+            from ..user import glass as _g
+            cy = _g.close_button_center_y(self)
+            tb = self._tabs.tabBar()
+            if cy is None or tb.height() <= 0:
+                return
+            top = int(round(max(6.0, min(40.0, cy - tb.height() / 2.0))))
+            m = self._jk_lay.contentsMargins()
+            if m.top() != top:
+                self._jk_lay.setContentsMargins(m.left(), top, m.right(), m.bottom())
+        except Exception:
+            pass
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -93,6 +113,7 @@ class GlassSettings(QDialog):
         _m = lay.contentsMargins()
         lay.setContentsMargins(_m.left(), 6 if getattr(self, "_jk_expanded", False) else 2,
                                _m.right(), _m.bottom())
+        self._jk_lay = lay
 
         # On non-macOS the native visual features cleanly no-op (guarded). The
         # cross-platform features still run. Warn up front so the mac-only controls
