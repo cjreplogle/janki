@@ -27,7 +27,7 @@ from aqt.utils import showInfo, tooltip
 from ..util.config import log
 
 MODEL_NAME = "Janki Anatomy 3D"
-ENGINE = "_jk3d-anat-123.js"   # bump on engine changes that must reach phones (AnkiMobile caches)
+ENGINE = "_jk3d-anat-124.js"   # bump on engine changes that must reach phones (AnkiMobile caches)
 LOWER_LIMB = "_jk3d_lowerlimb2.glb"   # bump the name when the model changes (phones cache by name)
 UPPER_LIMB = "_jk3d_upperlimb2.glb"
 TRUNK = "_jk3d_trunk8.glb"   # shared context (CT); also the base for future back / thorax cards
@@ -76,9 +76,12 @@ var cfg={model:txt('jka-model')||'""" + LOWER_LIMB + r"""',side:root.getAttribut
  region:txt('jka-region'),cam:txt('jka-cam'),limb:txt('jka-limb'),reflect:txt('jka-reflect'),landmark:txt('jka-landmark'),front:root.getAttribute('data-front')||'adaptive',ivl:window.__jkaIvl,xray:root.getAttribute('data-xray')==='1',origin:txt('jka-origin'),insertion:txt('jka-insertion'),peel:peel?peel.split('\n').filter(function(x){return x.trim();}):[]};
 function go(){var r=root.getAttribute('data-real');if(!r||r==='0'){window.JKANAT.mount(root,cfg);return;}
  var pre=r==='high'?'_jk3d_vhf':'_jk3d_vhm',P=window.__jkaRealP||(window.__jkaRealP={});
- (P[pre]||(P[pre]=fetch(pre+'.json',{cache:'no-cache'}).then(function(x){return x.ok;}).catch(function(){return false;})))
- .then(function(ok){if(!ok)root.setAttribute('data-real','0');window.JKANAT.mount(root,cfg);});}
-if(window.JKANAT&&window.JKANAT.v>=123){go();return;}
+ function ok(u){return fetch(u,{cache:'no-cache'}).then(function(x){return x.ok?x.json():null;}).catch(function(){return null;});}
+ (P[pre]||(P[pre]=Promise.all([ok(pre+'.json'),r==='high'?ok(pre+'_mri.json'):null])))
+ .then(function(a){var m=a[0];if(!m){root.setAttribute('data-real','0');}
+  else{root.setAttribute('data-cryo',m.cryo&&m.cryo.length?'1':'0');root.setAttribute('data-mri',a[1]?'1':'0');}
+  window.JKANAT.mount(root,cfg);});}
+if(window.JKANAT&&window.JKANAT.v>=124){go();return;}
 (window.__jkaQ=window.__jkaQ||[]).push(go);
 if(window.__jkaLoading)return;window.__jkaLoading=1;
 fetch('""" + ENGINE + r"""',{cache:'no-cache'}).then(function(r){if(!r.ok)throw r.status;return r.text();})
@@ -290,16 +293,116 @@ def _real_available(level):
         return False
 
 
-def import_real_ct():
-    """Copy a Visible Human set (a .zip of the processed _jk3d_vhm* / _jk3d_vhf* files, nested folders
-    fine) into the add-on's assets. MRI files are skipped. Returns True when something was imported."""
+def get_real_ct(level, after):
+    """A real set that isn't on this computer: download NLM's own CT slices and build it here, or import
+    files. after() runs once the flow ends (built or not)."""
+    from aqt.qt import QMessageBox
+    from . import realct_build as rb
+    s = _REAL_SETS[level][0]
+    box = QMessageBox(mw)
+    box.setWindowTitle("Real CT images")
+    box.setText("Get the real %s CT from the NLM Visible Human Project?" % ("male" if s == "vhm" else "female"))
+    box.setInformativeText(
+        "Janki downloads NLM's original CT slices (about %d MB, straight from NLM) and builds them into the cards' "
+        "format on this computer, in a minute or so. CT only (no cryosections or MRI).\n\n"
+        "Images courtesy of the U.S. National Library of Medicine." % rb.download_mb(s))
+    dl = box.addButton("Download from NLM", QMessageBox.ButtonRole.AcceptRole)
+    fi = box.addButton("Import files…", QMessageBox.ButtonRole.ActionRole)
+    box.addButton(QMessageBox.StandardButton.Cancel)
+    box.setDefaultButton(dl)
+    box.exec()
+    if box.clickedButton() is fi:
+        if not import_real_ct(after):
+            after()
+        return
+    if box.clickedButton() is not dl:
+        after()
+        return
+
+    def built(sets, err):
+        if sets:
+            rb.remove_cache(s)
+            tooltip("Real %s CT built." % ("male" if s == "vhm" else "female"), period=5000)
+        if err:
+            showInfo(err)
+        after()
+
+    def downloaded(folder, err):
+        if err:
+            showInfo(err)
+        if not folder:
+            after()
+            return
+        try:
+            src = rb.Source(os.path.join(folder, ""))
+        except Exception as exc:
+            showInfo("Couldn't read the download: %s" % exc)
+            after()
+            return
+        if src.missing(s):
+            src.close()
+            showInfo("The download is incomplete (%d slices missing). Try again; it resumes." % len(src.missing(s)))
+            after()
+            return
+        mw._jk_realct_build = rb.Build(mw, src, [s], built)
+    mw._jk_realct_dl = rb.Download(mw, s, downloaded)
+
+
+def import_real_ct(on_done=None):
+    """Real CT for the 3D cards, from either
+      - NLM's own CT slices (cvm####f.png male / cvf####f.png female from NLM's normalCT folders), as a folder
+        or a .zip: built into the cards' CT format on this computer (CT only), or
+      - a prepared set (.zip of _jk3d_vhm* / _jk3d_vhf* files); MRI files are skipped.
+    on_done() runs (main thread) once something was imported."""
     import zipfile
     from aqt.qt import QFileDialog
-    path, _ = QFileDialog.getOpenFileName(mw, "Choose a real CT image set (.zip)",
-                                          os.path.expanduser("~/Downloads"), "Zip archive (*.zip)")
+    from . import realct_build as rb
+    path, _ = QFileDialog.getOpenFileName(
+        mw, "Choose NLM's CT slices (any .png in the folder, or a .zip)", os.path.expanduser("~/Downloads"),
+        "NLM CT slices or a .zip (*.png *.zip)")
     if not path:
         return False
-    got = {"low": 0, "high": 0}
+    try:
+        src = rb.Source(path)
+    except Exception as exc:
+        showInfo("Couldn't open that file:\n\n%s" % exc)
+        return False
+    if src.found:                                   # NLM's plain CT slices
+        ready, notes = [], []
+        for s in ("vhm", "vhf"):
+            if s not in src.found:
+                continue
+            label = "male" if s == "vhm" else "female"
+            miss = src.missing(s)
+            if rb.has_full_set(s):
+                notes.append("The %s set here already has more than CT (cryosections), so it was kept." % label)
+            elif miss:
+                notes.append("The %s CT is missing %d of %d slices (e.g. %s). Download the whole normalCT folder:\n%s"
+                             % (label, len(miss), len(rb.spec(s)["meta"]["fresh"]["slices"]),
+                                ", ".join("cv%s%df.png" % (s[2], n) for n in miss[:3]), rb.NLM_URL[s]))
+            else:
+                ready.append(s)
+        if not ready:
+            src.close()
+            showInfo("\n\n".join(notes) or "No usable CT slices found.")
+            return False
+
+        def done(built, err):
+            msg = []
+            if built:
+                msg.append("Built the real CT (%s) on this computer." % " and ".join(
+                    "male" if s == "vhm" else "female" for s in built))
+            if err:
+                msg.append(err)
+            msg += notes
+            if msg:
+                tooltip("<br>".join(msg), period=6000) if built and not err and not notes else showInfo("\n\n".join(msg))
+            if on_done:
+                on_done()
+        mw._jk_realct_build = rb.Build(mw, src, ready, done)    # keep a reference while it runs
+        return True
+    src.close()
+    got = {"low": 0, "high": 0}                     # a prepared set
     try:
         with zipfile.ZipFile(path) as z:
             for info in z.infolist():
@@ -310,21 +413,27 @@ def import_real_ct():
                     if name.startswith(pre) and re.fullmatch(r"[\w.\-]+", name):
                         d = os.path.join(_ASSETS, sub)
                         os.makedirs(d, exist_ok=True)
-                        with z.open(info) as src, open(os.path.join(d, name), "wb") as dst:
+                        with z.open(info) as fsrc, open(os.path.join(d, name), "wb") as dst:
                             while True:
-                                chunk = src.read(1 << 20)
+                                chunk = fsrc.read(1 << 20)
                                 if not chunk:
                                     break
                                 dst.write(chunk)
                         got[level] += 1
+    except zipfile.BadZipFile:
+        showInfo("That isn't NLM CT slices (cvm####f.png / cvf####f.png) or a .zip of them.")
+        return False
     except Exception as exc:
         showInfo("Couldn't import that file:\n\n%s" % exc)
         return False
     if not any(got.values()):
-        showInfo("No real CT images found in that file (expected names starting _jk3d_vhm or _jk3d_vhf).")
+        showInfo("No CT found in that file. Use NLM's CT slices (cvm####f.png / cvf####f.png from the normalCT "
+                 "folders) or a prepared set (_jk3d_vhm… / _jk3d_vhf… files).")
         return False
     tooltip("Imported %s." % ", ".join("%d %s files" % (n, "male" if k == "low" else "female")
                                        for k, n in got.items() if n))
+    if on_done:
+        on_done()
     return True
 
 
@@ -2709,36 +2818,46 @@ def _choose_dialog(rec, why):
     class _CtOpt(_Opt):
         def mouseReleaseEvent(self, e):
             if self.key != "off" and not _real_available(self.key):
-                if import_real_ct():                       # not on this computer yet: import, then reopen
-                    dlg.reject()
-                    QTimer.singleShot(200, lambda: _choose_dialog(rec, why))
+                dlg.reject()                               # not on this computer yet: import, then reopen
+                get_real_ct(self.key, lambda: QTimer.singleShot(200, lambda: _choose_dialog(rec, why)))
                 return
             ct_choice["v"] = self.key
             for k, w in ct_opts.items():
                 w.setProperty("sel", k == self.key)
                 w.style().unpolish(w); w.style().polish(w); w.update()
 
-    def _ct_body(level, text):
+    from . import realct_build as _rb
+
+    def _ct_body(level):
+        sub = _REAL_SETS[level][0]
+        male = level == "low"
         if not _real_available(level):
-            return text + " Not on this computer: click to import a prepared set (.zip)."
-        return text + " %.0f MB." % _real_size_mb(level)
-    _has_mri = os.path.isfile(os.path.join(_ASSETS, "vhf", "_jk3d_vhf_mri.json"))
+            return ("Visible Human %s: real CT (%s). Not on this computer yet: click to download NLM's original "
+                    "slices (about %d MB) and build them here." % ("male" if male else "female",
+                    "3–5 mm slices" if male else "1 mm slices, sharper", _rb.download_mb(sub)))
+        full = _rb.has_full_set(sub)
+        mri = (not male) and os.path.isfile(os.path.join(_ASSETS, sub, "_jk3d_vhf_mri.json"))
+        what = "real CT (%s)" % ("3–5 mm slices" if male else "1 mm slices, sharper")
+        if mri:
+            what += ", MRI (T1 / T2 / PD)"
+        if full:
+            what += " and cryosections in every plane, with a 3D cut-away preview"
+        else:
+            what += " (CT only)"
+        return "Visible Human %s: %s. %.0f MB." % ("male" if male else "female", what, _real_size_mb(level))
     for key, head, body in (
             ("off", "Simulated", "CT drawn from the 3D model. 0 MB."),
-            ("low", "Real — Male", _ct_body("low", "Visible Human male: real CT (3–5 mm slices) and cryosections "
-                                            "in every plane, with a 3D cut-away preview.")),
-            ("high", "Real — Female", _ct_body("high", "Visible Human female: real CT (1 mm slices, sharper)%s and "
-                                               "cryosections in every plane, with a finer 3D preview when enlarged."
-                                               % (", MRI (T1 / T2 / PD)" if _has_mri else "")))):
+            ("low", "Real — Male", _ct_body("low")),
+            ("high", "Real — Female", _ct_body("high"))):
         w = _CtOpt(key, head, body); w.setProperty("rec", False); w.setProperty("sel", key == ct_choice["v"])
         if key != "off" and not _real_available(key):
             w.setStyleSheet("QFrame#jkaOpt{background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.18)}")
         ct_opts[key] = w; v.addWidget(w)
     _none = not (_real_available("low") or _real_available("high"))
-    ct_note = QLabel("Real CT and cryosection images (NLM Visible Human) aren't included with Janki. "
-                     "They come from the NLM Visible Human Project (link below); import a prepared set "
-                     "(a .zip of _jk3d_vhm… / _jk3d_vhf… files) here." if _none
-                     else "Have another set? Import a .zip of _jk3d_vhm… / _jk3d_vhf… files.")
+    ct_note = QLabel("Real CT isn't bundled with Janki: it comes from the NLM Visible Human Project. Click a Real option "
+                     "to download it from NLM, or import NLM's CT slices (cvm####f.png / cvf####f.png) or a prepared set "
+                     "you already have." if _none else
+                     "Import NLM's CT slices (cvm####f.png / cvf####f.png) or a prepared set (.zip).")
     ct_note.setWordWrap(True)
     ct_note.setStyleSheet("color:rgba(255,255,255,.5);font-size:11.5px;background:transparent")
     v.addWidget(ct_note)
@@ -2747,10 +2866,13 @@ def _choose_dialog(rec, why):
                       "border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.85)}"
                       "QPushButton:hover{background:rgba(255,255,255,.12)}")
 
+    def _reopen():
+        QTimer.singleShot(200, lambda: _choose_dialog(rec, why))       # reopen with the new option
+
     def _imp():
-        if import_real_ct():
-            dlg.reject()
-            QTimer.singleShot(200, lambda: _choose_dialog(rec, why))   # reopen with the new option
+        dlg.reject()
+        if not import_real_ct(_reopen):
+            _reopen()                                  # picker cancelled / nothing imported: back to setup
     imp.clicked.connect(_imp)
     nlm = QPushButton("Visible Human Project (NLM) ↗")
     nlm.setToolTip("The original images: U.S. National Library of Medicine, Visible Human Project")

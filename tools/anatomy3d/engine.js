@@ -2027,19 +2027,23 @@ function mount(root, cfg) {
       realOK = /lowerlimb|upperlimb|trunk/.test(String(cfg.model || '')) && root.getAttribute('data-real') !== '0';   // real images: the models mapped to the VHM
       let lastImg = 'sim'; try { lastImg = localStorage.getItem('jka-img') || 'sim'; } catch (x) {}
       // the modality that shows this card's structure best (imaging opens on it; X-ray is kept if you were in it)
+      // a set imported from plain NLM CT has no cryosections / MRI (the card's probe sets data-cryo / data-mri = 0)
+      const realCryo = () => realOK && root.getAttribute('data-cryo') !== '0';
+      const realMRI = () => realOK && root.getAttribute('data-real') === 'high' && root.getAttribute('data-mri') !== '0';
       const bestImg = () => {
         if (!realOK) return 'sim';
-        const female = root.getAttribute('data-real') === 'high', L = new Set(target.map(p => p.layer));
+        const L = new Set(target.map(p => p.layer));
         if (LM || (L.size && [...L].every(l => l === 'bone'))) return 'ct';
-        if (L.has('nerve') || L.has('vessel') || L.has('vein')) return 'cryo';
-        return female ? 'mri' : 'cryo';   // muscle / ligament / capsule / organ: soft-tissue contrast
+        if (L.has('nerve') || L.has('vessel') || L.has('vein')) return realCryo() ? 'cryo' : 'ct';
+        return realMRI() ? 'mri' : realCryo() ? 'cryo' : 'ct';   // muscle / ligament / capsule / organ: soft-tissue contrast
       };
       const cardKey = cfg.name + '|' + cfg.meshes, KEEP = window.__jkaCardImg;
       if (KEEP && KEEP.k === cardKey) lastImg = KEEP.m;   // the other side of the same card: stay on what you were viewing
       else lastImg = bestImg();   // a new card: its best modality (X-ray isn't carried over from earlier cards)
       window.__jkaCardImg = {k: cardKey, m: lastImg, ax: KEEP && KEEP.k === cardKey ? KEEP.ax : 'ax'};
       if (!realOK && (lastImg === 'ct' || lastImg === 'cryo' || lastImg === 'mri')) lastImg = 'sim';
-      if (lastImg === 'mri' && !(realOK && root.getAttribute('data-real') === 'high')) lastImg = 'ct';
+      if (lastImg === 'mri' && !realMRI()) lastImg = 'ct';
+      if (lastImg === 'cryo' && !realCryo()) lastImg = 'ct';
       if (lastImg === 'cad' && !((document.getElementById('jka-cad')))) lastImg = 'ct';
       if (realOK && lastImg === 'sim') lastImg = 'ct';   // real images installed: no simulated CT
       const CADCARD = root.getAttribute('data-cad') === '1';   // a Cadaver card: always the photo (its list is read when drawn)
@@ -2047,7 +2051,7 @@ function mount(root, cfg) {
       cb.onclick = () => { if (ctOn || radOn) { if (ctOn) setCT(false); if (radOn) setRad(false); syncSel(); } else pickImg(bestImg()); };
       bar.appendChild(cb);
       const isel = document.createElement('div'); isel.className = 'jka-ctsel jka-isel'; isel.style.display = 'none';
-      const hasMRI = realOK && root.getAttribute('data-real') === 'high';   // MRI: the High (female) set only
+      const hasMRI = realMRI();   // MRI: the High (female) set only, when its files are there
       const cadRead = () => { const all = [...document.querySelectorAll('#jka-cad')], el = all[all.length - 1];   // the newest card's
         return el ? [...el.querySelectorAll('img')].map(im => ({src: im.getAttribute('src'), b: (im.getAttribute('data-b') || '').split(',').map(Number),
           all: (im.getAttribute('data-all') || '').split(';').filter(Boolean).map(r => r.split(',').map(Number))})).filter(c => c.src && c.b.length === 4) : []; };
@@ -2059,6 +2063,7 @@ function mount(root, cfg) {
       [['sim', 'Simulated CT'], ['ct', 'Real CT'], ['mri', 'MRI'], ['cryo', 'Cryosection'], ['cad', 'Cadaver'], ['xray', 'X-ray']].forEach(([k, t]) => {
         if (k === 'cad' && !CAD.length) return;
         if (!realOK && (k === 'ct' || k === 'cryo')) return;
+        if (k === 'cryo' && !realCryo()) return;
         if (k === 'mri' && !hasMRI) return;
         if (realOK && k === 'sim') return;
         const b = document.createElement('button'); b.className = 'jka-ctsb'; b.textContent = t; b.dataset.k = k;
@@ -4105,5 +4110,5 @@ function mount(root, cfg) {
   return view;
 }
 
-window.JKANAT = {v: 123, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
+window.JKANAT = {v: 124, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
 (window.__jkaQ || []).splice(0).forEach(f => f());

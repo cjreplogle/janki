@@ -43,7 +43,9 @@ simplified copies of the models above, made by Janki (mesh decimation with mesho
 glTF-Transform: about half the triangles kept on bones, a quarter on other structures). Same
 licence (CC BY-SA 4.0) and attribution as the full models.
 
-Real CT and cryosection images (_jk3d_vhm_*, _jk3d_vhf_*; NOT distributed with Janki, used only
-when already present on the computer): Courtesy of the U.S. National Library of Medicine
-(Visible Human Project®, male data set). Cropped, resampled and compressed for study use; they may
-not reflect the most current or accurate data available from NLM. NLM does not endorse this product.
+Real CT and cryosection images (_jk3d_vhm_*, _jk3d_vhf_*): Courtesy of the U.S. National Library of Medicine
+(Visible Human Project®). NOT distributed with Janki. Janki downloads NLM's original CT slices from NLM (or
+the user imports them) and builds them on the user's computer; realct/*.json holds only Janki's own settings
+for that (grid, crop, per-slice pixel size read from NLM's headers, alignment). Cropped, resampled and
+compressed for study use; they may not reflect the most current or accurate data available from NLM. NLM
+does not endorse this product.
