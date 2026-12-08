@@ -100,6 +100,18 @@ class GlassSettings(QDialog):
             glass.glass_dialog(self)             # frost like the main window (macOS)
         except Exception:
             pass
+        if getattr(self, "_jk_base_qss", None) is None:
+            # No glass on this machine (glass off, or Anki without Janki's glass patch):
+            # the tab layout still matches — centred rows, the same spacing, a soft pill
+            # for the selected tab — instead of Qt's packed default tabs.
+            self.setStyleSheet((self.styleSheet() or "") + (
+                "QTabWidget::tab-bar { alignment: center; }"
+                "QTabBar::tab { background: transparent; color: palette(text); padding: 4px 12px;"
+                " margin: 0 2px 6px 2px; border-radius: 6px; border: none; }"
+                "QTabBar::tab:hover { background: rgba(128,128,128,0.14); }"
+                "QTabBar::tab:selected { background: rgba(128,128,128,0.26); }"
+                "QTabWidget::pane { border: 1px solid rgba(128,128,128,0.25); border-radius: 10px;"
+                " top: -1px; padding: 0; }"))
         try:
             from ..user import css as _css
             _css.apply_widget_ui_font(self)      # use the chosen Interface font here too
