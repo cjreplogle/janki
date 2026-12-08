@@ -155,7 +155,11 @@ Runs as a plugin on top of Anki — no separate app. Available for **macOS** and
 Grouped by version; open one to see its releases. Every release is also on [GitHub Releases](https://github.com/cjreplogle/janki/releases).
 
 <details>
-<summary><b>2.14</b> · 2026-11-18 · 5 releases</summary>
+<summary><b>2.14</b> · 2026-11-18 · 6 releases</summary>
+
+**2.14.7** · 2026-12-08
+
+- Settings window: room above the tabs again on Anki versions where the window keeps its normal title bar (the tabs sat right under it).
 
 **2.14.6** · 2026-12-08
 

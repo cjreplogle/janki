@@ -123,7 +123,7 @@ class GlassSettings(QDialog):
         # Tight top: with the content extended under the titlebar the top tab row sits
         # level with the close button; otherwise just drop Qt's default top margin.
         _m = lay.contentsMargins()
-        lay.setContentsMargins(_m.left(), 6 if getattr(self, "_jk_expanded", False) else 2,
+        lay.setContentsMargins(_m.left(), 6 if getattr(self, "_jk_expanded", False) else 12,   # title bar above: room under it
                                _m.right(), _m.bottom())
         self._jk_lay = lay
 
