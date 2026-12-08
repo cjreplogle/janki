@@ -659,7 +659,8 @@ def _apply_gate(on):
             w.setVisible(on)
         except Exception:
             pass
-    js = ("window.__jkPadOff=0;window.__jkPadStart&&window.__jkPadStart();" if on else
+    js = ("window.__jkPadOff=0;window.__jkPadStart&&window.__jkPadStart();"
+          if on and _cfg().get("pad_input", True) else
           "window.__jkPadOff=1;window.__jkPadStop&&window.__jkPadStop();")
     for v in (getattr(mw, "web", None), getattr(mw, "bottomWeb", None),
               getattr(getattr(mw, "toolbar", None), "web", None)):

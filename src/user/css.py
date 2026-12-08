@@ -896,7 +896,20 @@ _DECK_EDGE_FADE_JS = r"""(function(){
 # The remote (a gamepad — no key events) drives the same keyboard handlers: d-pad →
 # arrow keys, face buttons → Enter ("next"). Standard-mapping d-pad buttons 12–15 or
 # the raw X/Y axes (the 8bitdo Zero 2 reports its d-pad as axes).
-_PAD_NAV_JS = r"""(function(){
+def _pad_nav_js():
+    """Janki's in-page controller reader (d-pad → arrows, face buttons → Enter), or ""
+    when Settings → "Janki controller input" is off (e.g. Contanki already reads the pad:
+    both acting on one press = a double input)."""
+    try:
+        from ..util.config import _cfg
+        if not _cfg().get("pad_input", True):
+            return ""
+    except Exception:
+        pass
+    return _PAD_NAV_JS_SRC
+
+
+_PAD_NAV_JS_SRC = r"""(function(){
  if(window.__jkPadNav||!navigator.getGamepads)return; window.__jkPadNav=true;
  var last={}, held={};
  function key(k){document.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));}
@@ -1604,7 +1617,7 @@ def _build_css(cfg, context):
                      "while(a.firstChild)s.appendChild(a.firstChild);a.appendChild(s);});}"
                      "if(document.readyState==='loading')document.addEventListener("
                      "'DOMContentLoaded',w);else w();})();</script>\n")
-        parts.append("<script>" + _PAD_NAV_JS + "</script>\n")
+        parts.append("<script>" + _pad_nav_js() + "</script>\n")
         parts.append("<script>" + _DECK_EDGE_FADE_JS + "</script>\n")
         if cfg.get("ui_animations", True) and not _redesign_on():
             parts.append("<script>" + _DECK_DROPDOWN_JS + "</script>\n")
@@ -1828,7 +1841,7 @@ def _build_css(cfg, context):
     elif isinstance(context, Overview) and screens.get("overview", True):
         # Space / Enter (or the remote's face button) = Study Now.
         parts.append("<script>" + _OVERVIEW_KEYS_JS + "</script>\n")
-        parts.append("<script>" + _PAD_NAV_JS + "</script>\n")
+        parts.append("<script>" + _pad_nav_js() + "</script>\n")
         # flex-start + clamp() top-padding: gap from toolbar is proportional to
         # available height so it never crops in short windows and never wastes
         # excessive space in tall ones. Table capped at min(400px,100%) for narrow
@@ -2314,7 +2327,7 @@ def _build_css(cfg, context):
                      "border:2px solid rgba(176,203,246,0.8)!important;"
                      "padding:3px 10px!important;}</style>"
                      "<script>" + _TOOLBAR_KEYS_JS + "</script>\n")
-        parts.append("<script>" + _PAD_NAV_JS + "</script>\n")
+        parts.append("<script>" + _pad_nav_js() + "</script>\n")
         parts.append("<style>\nbody #header {\n" + props + "}\n</style>\n")
         if sys.platform.startswith("win") and _win_frameless():
             # The frameless chrome's caption buttons (min/max/close, ~142px) float
@@ -3401,6 +3414,9 @@ def _on_will_set_content(web_content: WebContent, context: Optional[Any]) -> Non
             web_content.head += "\n" + css
         # Frameless Windows window: the toolbar's empty space is the title bar - in
         # every look (not tied to the toolbar's glass styling being on).
+        if isinstance(context, TopToolbar) and sys.platform == "darwin" \
+                and getattr(mw, "_jk_expanded_main", False):
+            web_content.head += "\n<script>" + _WIN_TOOLBAR_DRAG_JS + "</script>\n"
         if sys.platform.startswith("win") and isinstance(context, TopToolbar) \
                 and _win_frameless():
             web_content.head += "\n<script>" + _WIN_TOOLBAR_DRAG_JS + "</script>\n"
@@ -3498,7 +3514,11 @@ def _on_will_set_content(web_content: WebContent, context: Optional[Any]) -> Non
             # bar page carries over between cards, and an unnamed copy hid the grade
             # buttons on the next normal card — no Show Answer / Again–Easy at all)
             web_content.head += "\n<style id='jp-hide-ease'>button[data-ease]{display:none!important;}</style>"
-        if GLASS:
+        # ReColor installed: its colours win (re-stated last, see compat.recolor_css)
+        _rc = compat.recolor_css()
+        if _rc:
+            web_content.head += "\n" + _rc
+        if GLASS and not compat.recolor_on():
             QTimer.singleShot(150, glass._clear_existing_webviews)
     except Exception as exc:
         log(f"css hook: {exc}")
@@ -3669,10 +3689,18 @@ def _on_js_message(handled, message, context):
     try:
         # Windows frameless glass window: drag / maximise from the toolbar's empty space.
         if message == "jkwin:move":
+            if sys.platform == "darwin":   # Mac: content under the title bar (glass.expand_main_titlebar)
+                wh = mw.windowHandle()
+                if wh is not None:
+                    wh.startSystemMove()
+                return (True, None)
             from ..platform.win import chrome
             chrome.start_move()
             return (True, None)
         if message == "jkwin:max":
+            if sys.platform == "darwin":
+                mw.showNormal() if mw.isMaximized() else mw.showMaximized()
+                return (True, None)
             from ..platform.win import chrome
             chrome.toggle_maximize()
             return (True, None)
@@ -3879,7 +3907,7 @@ def _congrats_keys(*_):
     try:
         if "congrats" in mw.web.url().toString():
             mw.web.eval(_CONGRATS_KEYS_JS)
-            mw.web.eval(_PAD_NAV_JS)
+            mw.web.eval(_pad_nav_js())
             mw.web.setFocus()
     except Exception:
         pass

@@ -2054,6 +2054,31 @@ class GlassSettings(QDialog):
         self._tray_login.stateChanged.connect(on_tray_login)
         app_win_lay.addWidget(self._tray_login)
 
+        # Janki's own in-page controller reader (d-pad → arrows, A → Enter). Off for
+        # people whose Contanki already reads the pad: both acting = a double input.
+        self._padin = QCheckBox("Janki controller input")
+        self._padin.setToolTip(
+            "Janki reads your game controller in its pages (d-pad moves, A selects). "
+            "Turn this off if you use Contanki and each press counts twice.")
+        self._padin.setChecked(bool(self.cfg.get("pad_input", True)))
+
+        def on_padin(_state):
+            on = self._padin.isChecked()
+            self.cfg["pad_input"] = on
+            mw.addonManager.writeConfig(__name__, self.cfg)
+            js = ("window.__jkPadOff=0;window.__jkPadStart&&window.__jkPadStart();" if on else
+                  "window.__jkPadOff=1;window.__jkPadStop&&window.__jkPadStop();")
+            for v in (getattr(mw, "web", None), getattr(mw, "bottomWeb", None),
+                      getattr(getattr(mw, "toolbar", None), "web", None)):
+                try:
+                    if v is not None:
+                        v.eval(js)
+                except Exception:
+                    pass
+
+        self._padin.stateChanged.connect(on_padin)
+        cap_lay.addWidget(self._padin)
+
         # Focus-independent controller (IOKit HID) — drives Anki from a gamepad in
         # caption mode even when another app is focused/fullscreen.
         self._hid = QCheckBox("Controller input while Anki isn't focused")

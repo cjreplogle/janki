@@ -80,6 +80,9 @@ _bt.mark("imported integrations/updater")
 try:
     glass.install_anki_dialog_glass()
     glass.install_glass_tooltips()
+    from .src.util import compat as _rc_compat
+    _rc_compat.install_recolor_window()   # ReColor: the window's own strip in its colour
+    glass.expand_main_titlebar()           # top bar level with the traffic lights
 except Exception as _gl_exc:
     log("early glass hooks: %s" % _gl_exc)
 

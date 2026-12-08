@@ -153,7 +153,7 @@ def _dpad_js():
         face = ("" if _cfg().get("practice_remote_mode", False) else
                 "edge(i+'a',(b(0)||b(1)||b(2)||b(3))&&!!document.querySelector"
                 "('.jp-choice.jp-kb'),'Enter');")
-        js = _css._PAD_NAV_JS.replace("edge(i+'a',b(0)||b(1)||b(2)||b(3),'Enter');", face)
+        js = _css._pad_nav_js().replace("edge(i+'a',b(0)||b(1)||b(2)||b(3),'Enter');", face)
         return "<script>" + js + "</script>"
     except Exception:
         return ""

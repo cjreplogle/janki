@@ -155,7 +155,15 @@ Runs as a plugin on top of Anki — no separate app. Available for **macOS** and
 Grouped by version; open one to see its releases. Every release is also on [GitHub Releases](https://github.com/cjreplogle/janki/releases).
 
 <details>
-<summary><b>2.14</b> · 2026-11-18 · 3 releases</summary>
+<summary><b>2.14</b> · 2026-11-18 · 4 releases</summary>
+
+**2.14.5** · 2026-12-08
+
+- **3D anatomy:** nerve, artery and vein cards show the rest of that system around the asked structure; the asked one is highlighted (nerves yellow-green, veins a brighter blue) and slowly pulses.
+- **Cadaver photos:** a random photo per question (kept on the answer), and the photo's caption — which named the region — is hidden on the question.
+- **Controller:** new Settings → Focus → Caption → "Janki controller input" toggle. Turn it off if you use Contanki and each press counts twice.
+- **ReColor:** if the ReColor add-on is installed, its colours now win over Janki's (the window takes ReColor's background instead of glass).
+- **Mac glass:** the top bar sits up in the title-bar area.
 
 **2.14.2** · 2026-11-18
 

@@ -12,6 +12,7 @@ const FADE_TOP = 0.09, FADE_BOT = 0.20;
 
 const COL = {bone: 0xe9dfc6, muscle: 0xa8473f, nerve: 0xf0c541, vessel: 0xe3262c, vein: 0x2f6bff, ligament: 0xc3ccd6, capsule: 0xa9adb3};   // ligaments: cool silvery white, distinct from bone
 const NHL = 0xb6f03c;
+const PULSE_W = new THREE.Color(0xffffff);
 const HL = 0x35c8ff, OK = 0x38d97a, BAD = 0xff5050, ORIG = 0xff9326, INS = 0xb46bff;
 const REGIONS = {   // y-range (m) of the model kept in view
   hip: [0.62, 1.12], gluteal: [0.62, 1.12], thigh: [0.36, 1.0], knee: [0.3, 0.6],
@@ -199,7 +200,7 @@ function mountCad(root, cfg) {
   const tag = document.createElement('div'); tag.className = 'jka-cadtag2'; wrap.appendChild(tag);
   cadAllBtn(wrap, () => draw());
   const key = String(cfg.name || '') + '|' + String(cfg.meshes || ''), KEEP = window.__jkaCadIdx;
-  let i = KEEP && KEEP.k === key ? KEEP.i : 0;   // the answer side shows the photo the question was on
+  let i = back && KEEP && KEEP.k === key ? KEEP.i : Math.floor(Math.random() * 1e6);   // question: a random photo; the answer shows the one the question was on
   const IC = window.__jkaCadImg || (window.__jkaCadImg = {});
   const load = src => IC[src] || (IC[src] = Object.assign(new Image(), {decoding: 'async', src}));
   let alive = true;
@@ -230,6 +231,7 @@ function mountCad(root, cfg) {
     const M = (PH() ? 6 : 12) * dp, T = (PH() ? 6 : 8) * dp, TT = 30 * dp, W0 = cv.width - 2 * M, H0 = cv.height - T - TT, k = Math.min(W0 / im.naturalWidth, H0 / im.naturalHeight);   // TT: the counter's strip
     const W = im.naturalWidth * k, H = im.naturalHeight * k, ox = (cv.width - W) / 2, oy = TT + (H0 - H) / 2;
     g.imageSmoothingQuality = 'high'; g.drawImage(im, ox, oy, W, H);
+    if (!back) { g.fillStyle = '#000'; g.fillRect(ox, oy + 0.925 * H, 0.58 * W, 0.075 * H + 1); }   // the photo's caption (bottom left) names the region: hidden on the question
     const same = q => Math.abs(q[0] - c.b[0]) < 0.004 && Math.abs(q[1] - c.b[1]) < 0.004;
     const R = q => [Math.floor(ox + q[0] * W) - 1, Math.floor(oy + q[1] * H) - 1, Math.ceil(q[2] * W) + 2, Math.ceil(q[3] * H) + 2];
     if (!cadAllGet()) (c.all.length ? c.all : [c.b]).forEach(q => { if (same(q)) return; g.fillStyle = '#1c1e24'; g.fillRect(...R(q)); });
@@ -1045,7 +1047,9 @@ function mount(root, cfg) {
     focus.min.y = Math.max(focus.min.y, yr[0]); focus.max.y = Math.min(focus.max.y, yr[1]);
 
     // ---- styling ----
-    const paint = (p, c, emis) => { p.mesh.material.color.setHex(c); p.mesh.material.emissive.setHex(emis || 0); };
+    const pulse = new Map();   // highlighted part → its colour: slowly brightens and fades back (tick)
+    const paint = (p, c, emis) => { p.mesh.material.color.setHex(c); p.mesh.material.emissive.setHex(emis || 0); pulse.delete(p); };
+    const pulseOn = p => pulse.set(p, p.mesh.material.color.getHex());
     // see-through parts: drawn after the solid ones in a FIXED order (no per-frame
     // re-sorting → no popping) and writing depth, so the nearest glass surface wins
     let xrOn = false;
@@ -1053,10 +1057,12 @@ function mount(root, cfg) {
       m.transparent = a < 1; m.opacity = a; m.depthWrite = true;
       p.mesh.renderOrder = a < 1 ? 1 + parts.indexOf(p) / 10000 : 0; };
     // highlight = a translucent blue tint over the structure's own colour (texture/shape still read)
-    const hl = p => p.layer === 'nerve' ? paint(p, NHL, 0x2a4000)   // nerves: yellow-green (blue reads as a vein)
-      : (p.layer === 'vessel' || p.layer === 'vein')
-      ? paint(p, p.layer === 'vein' ? 0x4f8cff : 0xff3b3b, p.layer === 'vein' ? 0x0b2a80 : 0x6a0a0a)   // arteries bright red, veins bright blue
-      : paint(p, new THREE.Color(p.mesh.userData.base).lerp(new THREE.Color(HL), 0.6).getHex(), 0x0a2c3c);
+    const hl = p => { const vein = p.layer === 'vein' || (p.layer === 'vessel' && /vein/i.test(p.name));
+      if (p.layer === 'nerve') paint(p, NHL, 0x2a4000);   // nerves: yellow-green (blue reads as a vein)
+      else if (vein) paint(p, 0x9cc8ff, 0x2c5cd8);        // veins: light, glowing blue (stands out from the plain veins)
+      else if (p.layer === 'vessel') paint(p, 0xff3b3b, 0x6a0a0a);   // arteries bright red
+      else paint(p, new THREE.Color(p.mesh.userData.base).lerp(new THREE.Color(HL), 0.6).getHex(), 0x0a2c3c);
+      pulseOn(p); };
     const labels = [];   // {text, part(s), cls}
     const minor = [];    // small, dim context labels on the answer side
     let xray = [];       // parts to keep visible: occluders get ghosted
@@ -1192,8 +1198,11 @@ function mount(root, cfg) {
       }
       // vessels: show their branches (every vessel of the same kind in the region), dimmer
       const vl = target[0] && (target[0].layer === 'vessel' || target[0].layer === 'vein') ? target[0].layer : null;
+      // the rest of the same system (nerves / arteries / veins) in the region: shown solid, unhighlighted
+      const kind = p => p.layer === 'nerve' ? 'n' : p.layer === 'vein' || (p.layer === 'vessel' && /vein/i.test(p.name)) ? 'v' : p.layer === 'vessel' ? 'a' : '';
+      const tk = target[0] ? kind(target[0]) : '';
+      if (tk) parts.forEach(p => { if (kind(p) === tk && inRegion(p) && !target.includes(p)) { p.mesh.visible = true; ghost(p, 1); } });
       if (vl) {
-        parts.forEach(p => { if (p.layer === vl && inRegion(p) && !target.includes(p)) { p.mesh.visible = true; ghost(p, 0.28); } });
         // the vessels it comes from / gives off (meshes that touch it): solid gray, even outside the region
         const pts = []; target.forEach(p => eachVert(p.mesh, v => pts.push(v.clone())));
         const cell = 0.004, grid = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
@@ -1208,12 +1217,12 @@ function mount(root, cfg) {
           return false; };
         const linked = [];
         parts.forEach(q => { if (q.layer !== vl || target.includes(q) || target.some(t => t.name === q.name)) return;
-          if (touches(q)) { q.mesh.visible = true; ghost(q, 1); paint(q, 0x9a9da3, 0x101010); q._link = true; linked.push(q); } });
+          if (kind(q) === tk && touches(q)) { q.mesh.visible = true; ghost(q, 1); q._link = true; linked.push(q); } });
         // named on the answer only, at most 4 (the biggest): more labels just crowd the vessel
         if (back) linked.sort((a, b) => b.box.getSize(new THREE.Vector3()).length() - a.box.getSize(new THREE.Vector3()).length())
           .slice(0, 4).forEach(q => minor.push({text: q.name, parts: [q], cls: 'minor'}));
       }
-      target.forEach(p => { p.mesh.visible = true; if (vl) hl(p); else paint(p, p.layer === 'nerve' ? NHL : HL, p.layer === 'nerve' ? 0x2a4000 : 0x0a3a50); });
+      target.forEach(p => { p.mesh.visible = true; if (vl) hl(p); else { paint(p, p.layer === 'nerve' ? NHL : HL, p.layer === 'nerve' ? 0x2a4000 : 0x0a3a50); pulseOn(p); } });
       if (back) labels.push({text: cfg.name, parts: target, cls: 'hl'});
     } else if (mode === 'action') {
       target.forEach(hl); xray = target;
@@ -2910,11 +2919,12 @@ function mount(root, cfg) {
         // trackpad's many small wheel events are summed (one step per ~20 units) instead of each one counting
         const MM = 2;
         // ---- BlueLink cadaver photos (imported locally): front = every label covered; back = the asked label revealed + outlined ----
-        let cadI = 0;
+        const cadK = String(cfg.name || '') + '|' + String(cfg.meshes || ''), cadKeep = window.__jkaCadIdx;
+        let cadI = back && cadKeep && cadKeep.k === cadK ? cadKeep.i : Math.floor(Math.random() * 1e6);   // random photo; kept across the flip
         function paintCad() {   // the photo and its label masks drawn on one canvas, fitted inside the window (one geometry: always aligned)
           let C = root.__cad || []; if (!C.length && root.__cadRead) C = root.__cad = root.__cadRead();
           if (!C.length) { setTimeout(() => { if (mode === 'cad' && root.isConnected) paintCad(); }, 150); return; }
-          cadI = (cadI % C.length + C.length) % C.length; const c = C[cadI];
+          cadI = (cadI % C.length + C.length) % C.length; window.__jkaCadIdx = {k: cadK, i: cadI}; const c = C[cadI];
           img.style.display = 'none'; cv.style.display = '';
           const IC = window.__jkaCadImg || (window.__jkaCadImg = {});
           const draw = im => {
@@ -2926,6 +2936,7 @@ function mount(root, cfg) {
             const LC = (PHONE() ? 6 : 12) * dp, W0 = cv.width - 2 * LC, H0 = cv.height - (TOPpx() + BOTpx()) * dp, k = Math.min(W0 / im.width, H0 / im.height);   // no layer chips here: narrow margins
             const [ox, oy, W, H] = zr(cv, dp, LC + (W0 - im.width * k) / 2, TOPpx() * dp + (H0 - im.height * k) / 2, im.width * k, im.height * k);
             g.imageSmoothingQuality = 'high'; g.drawImage(im, ox, oy, W, H);
+            if (!back) { g.fillStyle = '#000'; g.fillRect(ox, oy + 0.925 * H, 0.58 * W, 0.075 * H + 1); }   // the caption (bottom left) gives the region away: hidden on the question
             const boxes = c.all.length ? c.all : [c.b], same = r => Math.abs(r[0] - c.b[0]) < 0.004 && Math.abs(r[1] - c.b[1]) < 0.004;
             const R = r => [Math.floor(ox + r[0] * W) - 1, Math.floor(oy + r[1] * H) - 1, Math.ceil(r[2] * W) + 2, Math.ceil(r[3] * H) + 2];
             if (!cadAllGet()) boxes.forEach(r => { if (same(r)) return; g.fillStyle = '#1c1e24'; g.fillRect(...R(r)); });   // other labels: fully covered (unless "all terms")
@@ -4072,7 +4083,7 @@ function mount(root, cfg) {
       }, true);
       document.addEventListener('keyup', ev => { if (ev.key === 'Shift') stop(); }, true);
       window.addEventListener('blur', stop); }
-    let liteDrawn = -1e9;
+    let liteDrawn = -1e9, pulseT = 0;
     (function tick(t) {
       if (stopped || !root.isConnected) { if (!stopped) view.stop(); return; }
       requestAnimationFrame(tick);
@@ -4104,6 +4115,9 @@ function mount(root, cfg) {
         } else if (kx || ky) { user = true; ctl.rotate(kx * a, ky * a); clearTimeout(spinT); spinT = setTimeout(() => { user = false; if (!noSpin) spinOn(); }, 9000); }
       }
       if (!ease) ctl.update(dt); else cam.lookAt(ctl.target);
+      if (pulse.size && t - pulseT > 66) {   // highlight pulse: 2.4 s breath, redrawn at ~15 fps only (heat)
+        pulseT = t; const k = 0.5 - 0.5 * Math.cos(t / 1200 * Math.PI);
+        pulse.forEach((c, p) => { if (p.mesh.visible) p.mesh.material.color.setHex(c).lerp(PULSE_W, 0.45 * k); }); dirty = true; }
       if ((radWant && !radOn) || (cadWant && !ctOn)) return;   // X-ray coming: no plain-3D frame first (that was the flicker)
       if (!dirty && t > 1500) { if (labMoving || labDirty) labMoving = place(t); return; }
       if (LITE && t - liteDrawn < 32) return;   // Lite: at most ~30 frames a second (dirty stays set)
@@ -4121,5 +4135,5 @@ function mount(root, cfg) {
   return view;
 }
 
-window.JKANAT = {v: 127, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
+window.JKANAT = {v: 131, mount, input: (t, a, b) => { const f = live && live['in_' + t]; if (f) f(a, b); return !!f; }};
 (window.__jkaQ || []).splice(0).forEach(f => f());

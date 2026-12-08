@@ -298,8 +298,14 @@ def _apply_desat(alpha: float):
     try:
         msg, cls = _bridge()
         white = float(_cfg().get("desat_gray", 0.30))  # lower = darker neutral
-        col = msg(c_void_p, cls("NSColor"), b"colorWithWhite:alpha:",
-                  (c_double, c_double), (white, max(0.0, min(1.0, alpha))))
+        from ..util import compat as _cp
+        rc = _cp.recolor_rgb()
+        if rc:   # ReColor: the overlay becomes its solid background (title-bar strip included)
+            col = msg(c_void_p, cls("NSColor"), b"colorWithRed:green:blue:alpha:",
+                      (c_double, c_double, c_double, c_double), (rc[0] / 255.0, rc[1] / 255.0, rc[2] / 255.0, 1.0))
+        else:
+            col = msg(c_void_p, cls("NSColor"), b"colorWithWhite:alpha:",
+                      (c_double, c_double), (white, max(0.0, min(1.0, alpha))))
         cg = msg(c_void_p, col, b"CGColor")
         layer = msg(c_void_p, _desat_view, b"layer")
         if layer and cg:
@@ -1310,6 +1316,10 @@ def _apply_window_tint():
         cfg = _cfg()
         r, g, b = _tint_rgb(cfg)
         a = max(0.06, float(cfg.get("body_opacity", 0.25)))  # keep shape for corners
+        from ..util import compat as _cp
+        rc = _cp.recolor_rgb()
+        if rc:   # ReColor: a solid window in its background colour
+            (r, g, b), a = rc, 1.0
         msg, cls = _bridge()
         win = msg(c_void_p, c_void_p(int(mw.winId())), b"window")
         if not win:
@@ -2888,3 +2898,37 @@ def _clear_existing_webviews():
                 pass
     except Exception:
         pass
+
+
+def expand_main_titlebar() -> None:
+    """Mac glass: extend the main window's content up under the (transparent) title bar,
+    so the top bar and settings button sit level with the traffic lights instead of
+    below an empty strip. Same Qt 6.9+ hints as the glass dialogs. Must run before the
+    window is first shown (changing flags on a shown window recreates it); the top bar's
+    empty space then moves the window (css._WIN_TOOLBAR_DRAG_JS → jkwin:move)."""
+    if not GLASS or sys.platform != "darwin" or mw is None:
+        return
+    try:
+        if mw.isVisible() or not _cfg().get("expand_titlebar", True):
+            return
+        wt = Qt.WindowType
+        if not hasattr(wt, "ExpandedClientAreaHint"):
+            return
+        mw.setWindowFlag(wt.ExpandedClientAreaHint, True)
+        if hasattr(wt, "NoTitleBarBackgroundHint"):
+            mw.setWindowFlag(wt.NoTitleBarBackgroundHint, True)
+        wa = Qt.WidgetAttribute
+        if hasattr(wa, "WA_ContentsMarginsRespectsSafeArea"):
+            mw.setAttribute(wa.WA_ContentsMarginsRespectsSafeArea, False)
+            c = mw.centralWidget()
+            if c is not None:
+                c.setAttribute(wa.WA_ContentsMarginsRespectsSafeArea, False)
+        mw._jk_expanded_main = True
+        # a little room above the top bar (flush against the window's edge otherwise);
+        # in the layout, as the bar's page has a fixed height
+        lay = getattr(mw, "mainLayout", None)
+        if lay is not None:
+            m = lay.contentsMargins()
+            lay.setContentsMargins(m.left(), m.top() + int(_cfg().get("titlebar_gap", 14)), m.right(), m.bottom())
+    except Exception as exc:
+        log(f"expand titlebar: {exc}")

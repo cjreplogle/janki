@@ -804,7 +804,7 @@ def _pad_js() -> str:
     """The same controller → key reader the deck list uses (so ↑ etc. work in Stats)."""
     try:
         from ..user import css as _css
-        return _css._PAD_NAV_JS
+        return _css._pad_nav_js()
     except Exception:
         return ""
 

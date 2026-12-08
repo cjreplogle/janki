@@ -1101,7 +1101,7 @@ def _kome_deck_nav() -> str:
         out += _KOME_DRAG
     try:
         from ..user import css as _css
-        out += "<script>" + _css._PAD_NAV_JS + "</script>"
+        out += "<script>" + _css._pad_nav_js() + "</script>"
     except Exception as e:
         log("kome pad nav: %s" % e)
     try:
@@ -2124,7 +2124,7 @@ def _on_will_set_content(web_content, context):
             try:
                 from ..user import css as _css
                 web_content.head += (_KOME_OV_NAV + "<script>" + _css._OVERVIEW_KEYS_JS
-                                     + "</script><script>" + _css._PAD_NAV_JS + "</script>")
+                                     + "</script><script>" + _css._pad_nav_js() + "</script>")
             except Exception as e:
                 log("onigiri overview keys: %s" % e)
             if os.path.exists(os.path.expanduser("~/.janki_oni_trace")):

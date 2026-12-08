@@ -53,6 +53,7 @@
   "typewriter_speed": 1.5,
   "global_keys": true,
   "hid_controller": false,
+  "pad_input": true,
   "hid_button_kc": {
     "5": 18,
     "2": 19,

@@ -163,3 +163,116 @@ def onigiri_card_font():
         return faces, stack
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------------------
+# ReColor (AnkiWeb 688199788, AnKing): recolours Anki by setting its colour variables
+# (--canvas, --fg, --state-new…) on every page's <body> and Qt's palette. Janki's look
+# strips page backgrounds (glass) and sets some colours of its own after ReColor's
+# styles, so ReColor seemed to do nothing. While it's installed, its colours win.
+# ---------------------------------------------------------------------------
+RECOLOR_ID = "688199788"
+_recolor_cache = None
+
+
+def recolor_on() -> bool:
+    """True while ReColor is installed and enabled (AnkiWeb id, or a copy installed
+    from GitHub whose manifest/package is "ReColor"). Cached for the session."""
+    global _recolor_cache
+    if _recolor_cache is None:
+        on = _installed_enabled(RECOLOR_ID)
+        if not on:
+            try:
+                am = mw.addonManager
+                for d in am.allAddons():
+                    meta = am.addonMeta(d) or {}
+                    if am.isEnabled(d) and ("recolor" in (d.lower(), str(meta.get("name", "")).lower())):
+                        on = True
+                        break
+            except Exception:
+                pass
+        _recolor_cache = on
+    return _recolor_cache
+
+
+def recolor_css() -> str:
+    """ReColor's own colour variables, re-stated AFTER Janki's styles (and !important,
+    so Janki's transparent backgrounds / fixed colours can't hide them), plus the page
+    background ReColor's canvas colour sets. "" if ReColor isn't on or can't be read."""
+    if not recolor_on():
+        return ""
+    try:
+        import sys
+        mod = next((m for n, m in list(sys.modules.items())
+                    if n.endswith(".colors") and hasattr(m, "get_theme_css") and hasattr(m, "recolor_python")), None)
+        if mod is None:
+            return ""
+        light, dark, _extra = mod.get_theme_css()
+        imp = lambda css: "\n".join(l.rstrip().rstrip(";") + " !important;" for l in css.splitlines() if ":" in l)
+        return ("<style id='jk-recolor'>"
+                "html:root body { %s }\nhtml:root body.night_mode, html:root body.nightMode { %s }\n"
+                "html:root, html:root body { background: var(--canvas) !important; background-color: var(--canvas) !important; }"
+                "</style>" % (imp(light), imp(dark)))
+    except Exception:
+        return ""
+
+
+def recolor_window() -> None:
+    """ReColor on: paint the main window itself (the title-bar strip above the pages,
+    which glass leaves see-through) in ReColor's background colour."""
+    if not recolor_on():
+        return
+    try:
+        import sys
+        from aqt.qt import QColor, QPalette
+        mod = next((m for n, m in list(sys.modules.items())
+                    if n.endswith(".colors") and hasattr(m, "get_window_bg_color")), None)
+        col = mod.get_window_bg_color() if mod else None
+        if col is None or not QColor(col).isValid():
+            return
+        for w in (mw, mw.centralWidget()):
+            if w is None:
+                continue
+            pal = w.palette()
+            pal.setColor(QPalette.ColorRole.Window, col)
+            w.setPalette(pal)
+            w.setAutoFillBackground(True)
+        try:   # the native glass layers (title-bar strip): solid ReColor colour
+            from ..user import glass as _g
+            from ..util.config import _cfg
+            _g._apply_desat(float(_cfg().get("neutralize", 0.35)))
+            _g._apply_window_tint()
+        except Exception:
+            pass
+        rule = "QMainWindow { background-color: %s; }" % QColor(col).name()
+        cur = mw.styleSheet() or ""
+        if rule not in cur:
+            mw.setStyleSheet(cur + "\n" + rule)
+    except Exception:
+        pass
+
+
+def install_recolor_window() -> None:
+    if not recolor_on():
+        return
+    from aqt import gui_hooks
+    from aqt.qt import QTimer
+    def go():
+        for ms in (0, 500, 2000, 6000):   # glass re-applies its see-through setup at launch
+            QTimer.singleShot(ms, recolor_window)
+    gui_hooks.profile_did_open.append(go)
+    gui_hooks.theme_did_change.append(go)
+
+
+def recolor_rgb():
+    """ReColor's window background as (r, g, b) 0–255, or None."""
+    if not recolor_on():
+        return None
+    try:
+        import sys
+        mod = next((m for n, m in list(sys.modules.items())
+                    if n.endswith(".colors") and hasattr(m, "get_window_bg_color")), None)
+        c = mod.get_window_bg_color() if mod else None
+        return (c.red(), c.green(), c.blue()) if c is not None and c.isValid() else None
+    except Exception:
+        return None
