@@ -1057,23 +1057,22 @@ def _startup():
                     pass
         # Windows: register .jank / .qb / .rp with Anki once (per-user, no admin), so
         # double-clicking one in Explorer imports it — like Open With on the Mac.
-        if sys.platform.startswith("win") and not _cfg().get("win_assoc_done", False):
+        # Every launch: keeps the command pointing at the current Anki (a reinstall to
+        # another folder left double-clicks going nowhere).
+        if sys.platform.startswith("win"):
             try:
                 from .src.platform.win import shell as _wsh
-                if _wsh.register_file_types():
-                    _c = _cfg_raw(); _c["win_assoc_done"] = True
-                    mw.addonManager.writeConfig(__name__, _c)
+                _wsh.register_file_types()
             except Exception as _fa_exc:
                 log("file associations: %s" % _fa_exc)
 
         # macOS: double-clicking .jank / .qb / .rp opens Anki (once; only for types with
         # no default app, so a user's own choice stays).
-        if sys.platform == "darwin" and not _cfg().get("mac_assoc_done", False):
+        # Checked every launch (cheap): an app installed later can take a type over.
+        if sys.platform == "darwin":
             try:
                 from .src.platform.mac import assoc as _massoc
-                if _massoc.register_file_types():
-                    _c = _cfg_raw(); _c["mac_assoc_done"] = True
-                    mw.addonManager.writeConfig(__name__, _c)
+                _massoc.register_file_types()
             except Exception as _ma_exc:
                 log("mac file associations: %s" % _ma_exc)
 

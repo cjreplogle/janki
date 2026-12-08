@@ -121,6 +121,8 @@ def import_qb(path, build_deck=False, enrich=True, sync_deck=True):
             mw.reset()
         except Exception as e:
             log("auto-sync practice deck on import: %s" % e)
+            if build_deck:   # a Finder / .jank open: say so instead of "Imported" with no deck
+                raise RuntimeError("The bank was saved, but building its Practice deck failed: %s" % e)
     return man
 
 

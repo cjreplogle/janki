@@ -155,7 +155,12 @@ Runs as a plugin on top of Anki — no separate app. Available for **macOS** and
 Grouped by version; open one to see its releases. Every release is also on [GitHub Releases](https://github.com/cjreplogle/janki/releases).
 
 <details>
-<summary><b>2.14</b> · 2026-11-18 · 6 releases</summary>
+<summary><b>2.14</b> · 2026-11-18 · 7 releases</summary>
+
+**2.14.8** · 2026-12-08
+
+- Double-clicking a .qb, .rp or .jank file opens it in Anki again, even when another app (for example a Parallels Windows app) had claimed the type. Checked at every launch, on Mac and Windows.
+- If a question bank is saved but its Practice deck can't be built, you now get a warning instead of a silent "Imported".
 
 **2.14.7** · 2026-12-08
 
