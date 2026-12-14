@@ -2066,6 +2066,27 @@ class GlassSettings(QDialog):
         self._tray_login.stateChanged.connect(on_tray_login)
         app_win_lay.addWidget(self._tray_login)
 
+        # Support: one block of text to paste back when something looks wrong on
+        # someone else's machine (glass tint, drawing glitches, …)
+        try:
+            from aqt.qt import QPushButton as _QPB, QApplication as _QApp
+            _diag = _QPB("Copy diagnostics")
+            _diag.setToolTip("Copies details about this computer, Anki and Janki's window "
+                             "settings, to send when reporting a problem. No cards or "
+                             "personal data.")
+            def _copy_diag():
+                try:
+                    from ..util import diagnostics as _dg
+                    _QApp.clipboard().setText(_dg.support_report())
+                    from aqt.utils import tooltip
+                    tooltip("Diagnostics copied — paste them into your message.", parent=self)
+                except Exception as _e:
+                    log("copy diagnostics: %s" % _e)
+            _diag.clicked.connect(_copy_diag)
+            app_win_lay.addWidget(_diag)
+        except Exception as _e:
+            log("diagnostics button: %s" % _e)
+
         # Janki's own in-page controller reader (d-pad → arrows, A → Enter). Off for
         # people whose Contanki already reads the pad: both acting = a double input.
         self._padin = QCheckBox("Janki controller input")

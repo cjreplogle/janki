@@ -62,7 +62,9 @@ _JS = r"""<script>(function(){
    // answers by however far the card was scrolled
    g.style.transform='translate('+(r.left-p)+'px,'+(r.top-p)+'px)';
    if(!animate){void g.offsetWidth;g.style.transition='';}}
- function sel(e){var c=cur();if(c)c.classList.remove('jp-kb');var g=ring();
+ var lastSel=null;
+ function told(on){if(on===lastSel)return;lastSel=on;try{pycmd('janki:pqsel:'+(on?1:0));}catch(x){}}
+ function sel(e){var c=cur();if(c)c.classList.remove('jp-kb');var g=ring();told(!!e);
    if(!e){g.style.opacity='0';return;}
    var first=!c; e.classList.add('jp-kb');
    var r=e.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)e.scrollIntoView({block:'nearest'});
@@ -79,7 +81,10 @@ _JS = r"""<script>(function(){
  var until=0,raf=0;
  function follow(){var c=cur();if(c)place(c,false);
    raf=performance.now()<until?requestAnimationFrame(follow):0;}
- function moving(ev){if(ev.target&&ev.target.id==='jk-pq-sel')return;if(!cur())return;
+ // (an answer's own fill / colour fade isn't movement: arrowing off a hovered answer
+ // started one, and the per-frame re-place it set off cancelled the outline's glide)
+ function moving(ev){var t=ev.target;if(t&&(t.id==='jk-pq-sel'||(t.classList&&t.classList.contains('jp-choice'))))return;
+   if(ev.propertyName&&/^(background|border|color|box-shadow|opacity)/.test(ev.propertyName))return;if(!cur())return;
    until=Math.max(until,performance.now()+900);if(!raf)raf=requestAnimationFrame(follow);}
  ['transitionrun','transitionend','animationstart','animationend'].forEach(function(n){
    document.addEventListener(n,moving,true);});
@@ -130,8 +135,8 @@ _JS = r"""<script>(function(){
 <style>html.jk-kbnav .jp-choice{pointer-events:none;}
 #jk-pq-sel{position:fixed;left:0;top:0;pointer-events:none;z-index:50;
  border:2px solid rgba(156,188,243,.85);border-radius:10px;box-sizing:border-box;opacity:0;
- transition:transform .18s cubic-bezier(.2,.8,.2,1),width .18s cubic-bezier(.2,.8,.2,1),
- height .18s cubic-bezier(.2,.8,.2,1),opacity .15s ease;}</style>"""
+ transition:transform .1s cubic-bezier(.2,.8,.2,1),width .1s cubic-bezier(.2,.8,.2,1),
+ height .1s cubic-bezier(.2,.8,.2,1),opacity .12s ease;will-change:transform;}</style>"""
 
 
 def _is_practice(card):
@@ -198,8 +203,40 @@ def _wrap_enter():
     Reviewer.onEnterKey = onEnterKey
 
 
+# An answer is highlighted on the Practice question showing now (the page tells us):
+# the remote's face button then presses THAT answer — and Contanki, which would run
+# its own action (Show Answer…) on the same press, is kept out of it (review_nav).
+pq_selected = False
+
+
+def _on_js(handled, message, context):
+    global pq_selected
+    if isinstance(message, str) and message.startswith("janki:pqsel:"):
+        pq_selected = message.endswith(":1")
+        return (True, None)
+    return handled
+
+
+def _reset_sel(*_a):
+    global pq_selected
+    pq_selected = False
+
+
+def pick_highlighted() -> None:
+    """Press the highlighted answer (the remote's face button)."""
+    try:
+        r = getattr(mw, "reviewer", None)
+        (getattr(r, "web", None) or mw.web).eval(
+            "window.jankiPickHighlighted&&window.jankiPickHighlighted()")
+    except Exception as e:
+        log("practice pick: %s" % e)
+
+
 def install():
     gui_hooks.card_will_show.append(_on_card_will_show)
+    gui_hooks.webview_did_receive_js_message.append(_on_js)
+    gui_hooks.reviewer_did_show_question.append(_reset_sel)
+    gui_hooks.reviewer_did_show_answer.append(_reset_sel)
     try:
         _wrap_enter()
     except Exception as e:

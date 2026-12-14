@@ -485,7 +485,7 @@ def _start_hid_monitor():
                     # land first, and one press both showed the answer and graded the card
                     if (fwd and state._anki_focused and kc in (18, 19, 20, 21)
                             and _rn is not None):
-                        _rn.hold_contanki()
+                        _rn.hold_contanki(for_janki=True)
                     if (kc in (18, 19, 20, 21) and not state._anki_focused
                             and not state._remote_active):
                         # background, no card up: a face button is Enter in the page

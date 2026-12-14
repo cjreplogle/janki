@@ -36,14 +36,18 @@ def contanki_idle(within=0.3):
 _hold_t = 0.0
 
 
-def hold_contanki():
+_hold_janki = False   # the hold is only Janki keeping Contanki off a press it's about to act on
+
+
+def hold_contanki(for_janki=False):
     """Janki handled a press itself: Contanki gets nothing until every button is up, or
     it would act on the same, still-held press once it starts reading. Lapses after
     0.6 s on its own — Contanki may not be reading at all, and its release check would
     never come (every later press was swallowed)."""
-    global _hold, _hold_t
+    global _hold, _hold_t, _hold_janki
     import time
     _hold, _hold_t = True, time.monotonic()
+    _hold_janki = bool(for_janki)
 
 
 def _hold_lapsed():
@@ -118,6 +122,12 @@ PAGE_JS = r"""<script>(function(){if(window.jkRNav)return;
      if(f.scrollTop<=1&&!(choosing()&&document.querySelector('.jp-choice.jp-kb'))){
        if(!pills().length)return;m='top';i=0;sfx();mark();pycmd('janki:rnav:top');return;}
      if(!choosing())f.scrollBy({top:-160,behavior:'smooth'});return;}
+   // a Practice question: the page's own pad reader moves the choices; without it
+   // ("Janki controller input" off) the d-pad from Python does
+   if((k==='down'||k==='up'||k==='left'||k==='right')&&choosing()&&!window.__jkPadNav){
+     window.__jkRNavSynth=true;
+     try{window.dispatchEvent(new KeyboardEvent('keydown',{key:{down:'ArrowDown',up:'ArrowUp',left:'ArrowLeft',right:'ArrowRight'}[k],bubbles:true,cancelable:true}));}
+     finally{window.__jkRNavSynth=false;}return;}
    if(k==='down'){if(choosing())return;
      if(f.scrollTop+f.clientHeight>=f.scrollHeight-2){m='bot';sfx();pycmd('janki:rnav:bot');return;}
      f.scrollBy({top:160,behavior:'smooth'});return;}
@@ -242,7 +252,9 @@ def remote_press() -> bool:
         if not _dup("press"):
             _press()
         return True
-    return bool(_hold)
+    # (a hold Janki set for this very press — gamepad.py, before acting on it — must
+    # not swallow it here: every face button was lost when Contanki wasn't reading)
+    return bool(_hold) and not _hold_janki
 
 
 def _dir(k):
@@ -259,9 +271,9 @@ def _clear_hold():
 
 
 def _press():
-    global _hold, _mode, _hold_t
+    global _hold, _mode, _hold_t, _hold_janki
     import time as _t
-    _hold, _hold_t = True, _t.monotonic()
+    _hold, _hold_t, _hold_janki = True, _t.monotonic(), False
     # Contanki's poll clears this once every button is up — but on a Practice card the
     # pad comes through the page / keytap instead, so it would never clear and every
     # later A would be swallowed: a timeout backs it up
@@ -313,6 +325,19 @@ def _wrap(inst):
         if _mode:
             return None                      # a pill / bar button is selected
         sb, sa = _strip_dpad(b, a)
+        # an answer highlighted on a Practice question: the face buttons are the page's
+        # (they press that answer) — Contanki's own action on them (Show Answer, a grade)
+        # would land on top of the pick
+        if st == "review":
+            try:
+                from ..features import practice_keys as _pk
+                r = getattr(mw, "reviewer", None)
+                if _pk.pq_selected or (r is not None and getattr(r, "state", None) == "question"
+                                       and r.card is not None and _pk._is_practice(r.card)):
+                    # Practice question: face buttons pick answers (keytap), not Contanki
+                    sb = [False if n < 5 else x for n, x in enumerate(sb)]
+            except Exception:
+                pass
         return orig(*_fmt(sb, sa), *rest)
 
     def _held(bs, ax):

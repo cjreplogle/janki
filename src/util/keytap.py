@@ -482,11 +482,9 @@ def _practice_remote_pick(kc: int) -> bool:
     webview — instead of grading. Returns True if it handled the press. Runs on the
     main thread, so it works while Anki is focused (unlike the normal forward gate)."""
     try:
-        if not _cfg().get("practice_remote_mode", False):
-            return False
-        from ..integrations import gamepad
-        if not gamepad.is_controller_connected():
-            return False
+        # (always on now: a face button on a Practice question picks an answer — the
+        # highlighted one, or by position A/B/C/D. practice_remote_mode still gates
+        # grading the back side with the face buttons.)
         r = getattr(mw, "reviewer", None)
         card = getattr(r, "card", None) if r else None
         if card is None or getattr(r, "state", None) != "question":
@@ -500,8 +498,13 @@ def _practice_remote_pick(kc: int) -> bool:
         web = getattr(r, "web", None) or mw.web
         # A choice highlighted with the d-pad → any face button presses THAT one (like
         # Enter); with nothing highlighted, A/B/C/D pick by position as before.
-        web.eval("if(!(window.jankiPickHighlighted&&window.jankiPickHighlighted())"
-                 "&&window.jankiPickVisible)window.jankiPickVisible(%d);" % n)
+        # the n-th answer showing on THIS card (jankiPickVisible exists only in remote
+        # mode, and can be left over from an earlier card)
+        web.eval("if(!(window.jankiPickHighlighted&&window.jankiPickHighlighted())){"
+                 "if(!document.querySelector('.jp-answered')){"
+                 "var v=[].filter.call(document.querySelectorAll('.jp-choice'),function(e){"
+                 "return !e.classList.contains('jp-dropped')&&e.offsetParent!==null;});"
+                 "var c=v[%d];if(c){if(c.__jpPick)c.__jpPick();else c.click();}}}" % n)
         _gtap_log(f"practice remote pick choice {n} (kc={kc})")
         return True
     except Exception as e:
@@ -569,6 +572,20 @@ def _practice_or_rate(kc: int, fwd: bool) -> None:
             return
     except Exception as e:
         _gtap_log(f"review nav press: {e}")
+    # an answer highlighted with the d-pad on a Practice question: any face button
+    # presses it (remote mode or not)
+    try:
+        from ..features import practice_keys as _pk
+        r = getattr(mw, "reviewer", None)
+        if (_pk.pq_selected and r is not None and getattr(r, "state", None) == "question"
+                and r.card is not None and _pk._is_practice(r.card)):
+            _pk.pick_highlighted()
+            from ..integrations import review_nav as _rn
+            _rn.hold_contanki()
+            _gtap_log(f"practice: face button kc={kc} → highlighted answer")
+            return
+    except Exception as e:
+        _gtap_log(f"practice highlighted pick: {e}")
     if _practice_remote_pick(kc):
         return
     if _practice_remote_grade(kc):

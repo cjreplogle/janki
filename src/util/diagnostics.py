@@ -286,3 +286,73 @@ def _live_apply(cfg):
     mw.addonManager.writeConfig(__name__, cfg)
     glass._apply_window_tint()
     glass._apply_bg_image()   # re-dim any custom background with the new opacity/tint
+
+
+def support_report() -> str:
+    """One block of text a user can paste back to the developer: machine, Anki / Qt,
+    glass state and the settings that change how the window is drawn. No collection
+    data, file names or personal details."""
+    import platform, subprocess, sys as _sys
+    L = ["=== Janki support report ==="]
+    def add(k, f):
+        try:
+            L.append("%s: %s" % (k, f()))
+        except Exception as e:
+            L.append("%s: (error %s)" % (k, e))
+    try:
+        mf = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "manifest.json")
+        import json
+        add("Janki", lambda: json.load(open(mf)).get("human_version"))
+    except Exception:
+        pass
+    add("OS", lambda: platform.platform())
+    add("machine", lambda: platform.machine())
+    if _sys.platform == "darwin":
+        add("macOS", lambda: platform.mac_ver()[0])
+        add("chip", lambda: subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"],
+                                            capture_output=True, text=True, timeout=3).stdout.strip())
+        add("Reduce transparency", lambda: subprocess.run(
+            ["defaults", "read", "com.apple.universalaccess", "reduceTransparency"],
+            capture_output=True, text=True, timeout=3).stdout.strip() or "not set")
+    add("Anki", lambda: __import__("anki.buildinfo", fromlist=["version"]).version)
+    add("Qt", lambda: __import__("aqt.qt", fromlist=["qVersion"]).qVersion())
+    add("Python", lambda: platform.python_version())
+    from .config import GLASS
+    add("glass active (GLASS)", lambda: GLASS)
+    add("launched with glass (ACTIVE)", lambda: ACTIVE)
+    add("ANKI_GLASS env", lambda: os.environ.get("ANKI_GLASS"))
+    add("QTWEBENGINE_CHROMIUM_FLAGS", lambda: os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS"))
+    add("vibrancy installed", lambda: glass._vibrancy_installed)
+    add("title bar expanded", lambda: getattr(mw, "_jk_expanded_main", False))
+    try:
+        from . import compat
+        add("ReColor", lambda: compat.recolor_on())
+        add("Onigiri", lambda: compat.onigiri_on())
+    except Exception:
+        pass
+    try:
+        msg, cls = _bridge()
+        window = msg(c_void_p, c_void_p(int(mw.winId())), b"window")
+        if window:
+            add("NSWindow opaque", lambda: bool(msg(c_bool, window, b"isOpaque")))
+    except Exception:
+        pass
+    try:
+        for v in mw.findChildren(AnkiWebView):
+            L.append("  webview %s: page alpha=%d" % (v.objectName() or type(v).__name__,
+                                                       v.page().backgroundColor().alpha()))
+    except Exception:
+        pass
+    c = _cfg()
+    for k in ("material", "tint_mode", "tint_color", "body_opacity", "blur_radius", "frost_alpha",
+              "neutralize", "saturation", "titlebar_gap", "expand_titlebar", "oled", "typewriter"):
+        if k in c:
+            L.append("cfg %s: %s" % (k, c.get(k)))
+    try:
+        am = mw.addonManager
+        L.append("add-ons: " + ", ".join(sorted(
+            "%s%s" % ((am.addonMeta(d) or {}).get("name") or d, "" if am.isEnabled(d) else " (off)")
+            for d in am.allAddons())))
+    except Exception:
+        pass
+    return "\n".join(L)

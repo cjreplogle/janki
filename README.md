@@ -155,7 +155,14 @@ Runs as a plugin on top of Anki — no separate app. Available for **macOS** and
 Grouped by version; open one to see its releases. Every release is also on [GitHub Releases](https://github.com/cjreplogle/janki/releases).
 
 <details>
-<summary><b>2.14</b> · 2026-11-18 · 8 releases</summary>
+<summary><b>2.14</b> · 2026-11-18 · 9 releases</summary>
+
+**2.14.10** · 2026-12-14
+
+- **Remote fix:** 2.14.9 could swallow remote face-button presses when Contanki wasn't reading the remote (e.g. right after opening a deck). Fixed.
+- **Practice questions with a remote:** any face button presses the answer highlighted with the d-pad; with nothing highlighted, the buttons pick answers by position (A/B/C/D). Contanki no longer flips the card on the same press. The d-pad moves between answers even with "Janki controller input" off.
+- **Practice arrow / d-pad lag fixed:** each move's click sound froze the page for ~0.4 s; it now plays in the page. The answer outline also moves faster.
+- **Settings → Appearance → Window → Copy diagnostics:** copies details about your computer, Anki and Janki's window settings, to send when reporting a problem. No cards or personal data.
 
 **2.14.9** · 2026-12-14
 

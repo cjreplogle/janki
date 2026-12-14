@@ -114,7 +114,7 @@ def play(name, force=False):
     _play_qt(name, c, vol, force)
 
 
-_REVIEW_WEB = ("reveal", "again", "hard", "good", "easy")
+_REVIEW_WEB = ("reveal", "again", "hard", "good", "easy", "move")   # move: arrowing Practice answers (practice_keys) — without it each move went to Python and froze the redraw ~0.4 s
 
 
 def _reviewer_player(web_content, context):
