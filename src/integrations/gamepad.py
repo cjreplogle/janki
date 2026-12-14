@@ -471,8 +471,21 @@ def _start_hid_monitor():
                         return
                     # (review: the Contanki hold is set after the press is acted on —
                     # keytap._practice_or_rate — set before, it swallowed that press)
+                    try:
+                        import time as _tmc
+                        _since = _tmc.monotonic() - _rn._last_poll_t if _rn is not None else -1
+                    except Exception:
+                        _since = -1
                     keytap._gtap_log(f"[hid] button {usage} press kc={kc} fwd={fwd} "
-                              f"remote={state._remote_active} focused={state._anki_focused}")
+                              f"remote={state._remote_active} focused={state._anki_focused} "
+                              f"contanki_poll={_since:.2f}s")
+                    # Janki is taking a rating press while Anki is focused (Contanki seemed
+                    # idle): hold Contanki off NOW, from this thread, before the press is
+                    # acted on — set afterwards, Contanki's own poll of the same press could
+                    # land first, and one press both showed the answer and graded the card
+                    if (fwd and state._anki_focused and kc in (18, 19, 20, 21)
+                            and _rn is not None):
+                        _rn.hold_contanki()
                     if (kc in (18, 19, 20, 21) and not state._anki_focused
                             and not state._remote_active):
                         # background, no card up: a face button is Enter in the page

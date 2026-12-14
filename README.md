@@ -155,7 +155,11 @@ Runs as a plugin on top of Anki — no separate app. Available for **macOS** and
 Grouped by version; open one to see its releases. Every release is also on [GitHub Releases](https://github.com/cjreplogle/janki/releases).
 
 <details>
-<summary><b>2.14</b> · 2026-11-18 · 7 releases</summary>
+<summary><b>2.14</b> · 2026-11-18 · 8 releases</summary>
+
+**2.14.9** · 2026-12-14
+
+- Remote / controller: a single press can no longer both show the answer and grade the card (image occlusion cards double-inputted with Contanki installed).
 
 **2.14.8** · 2026-12-08
 
