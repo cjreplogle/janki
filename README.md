@@ -163,6 +163,7 @@ Grouped by version; open one to see its releases. Every release is also on [GitH
 - **Practice questions with a remote:** any face button presses the answer highlighted with the d-pad; with nothing highlighted, the buttons pick answers by position (A/B/C/D). Contanki no longer flips the card on the same press. The d-pad moves between answers even with "Janki controller input" off.
 - **Practice arrow / d-pad lag fixed:** each move's click sound froze the page for ~0.4 s; it now plays in the page. The answer outline also moves faster.
 - **Settings → Appearance → Window → Copy diagnostics:** copies details about your computer, Anki and Janki's window settings, to send when reporting a problem. No cards or personal data.
+- **Onigiri + glass on Mac:** no extra gap above Onigiri's panels.
 
 **2.14.9** · 2026-12-14
 

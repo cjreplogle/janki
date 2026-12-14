@@ -2929,6 +2929,12 @@ def expand_main_titlebar() -> None:
         lay = getattr(mw, "mainLayout", None)
         if lay is not None:
             m = lay.contentsMargins()
-            lay.setContentsMargins(m.left(), m.top() + int(_cfg().get("titlebar_gap", 14)), m.right(), m.bottom())
+            # Onigiri draws its own panels from the very top (no Janki top bar): no extra gap
+            try:
+                from ..util import compat as _cp
+                gap = 0 if _cp.onigiri_on() else int(_cfg().get("titlebar_gap", 14))
+            except Exception:
+                gap = int(_cfg().get("titlebar_gap", 14))
+            lay.setContentsMargins(m.left(), m.top() + gap, m.right(), m.bottom())
     except Exception as exc:
         log(f"expand titlebar: {exc}")
